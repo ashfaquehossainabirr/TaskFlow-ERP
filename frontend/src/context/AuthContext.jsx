@@ -41,6 +41,16 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('taskflow_user');
     setUser(null);
   }, []);
+  const updateProfile = useCallback(async (name) => {
+    const res = await api.put('/auth/profile', { name });
+    localStorage.setItem('taskflow_user', JSON.stringify(res.data.user));
+    setUser(res.data.user);
+    return res.data.user;
+  }, []);
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const res = await api.put('/auth/password', { currentPassword, newPassword });
+    return res.data;
+  }, []);
   return (
     <AuthContext.Provider
       value={{
@@ -48,6 +58,8 @@ export function AuthProvider({ children }) {
         loading,
         login,
         logout,
+        updateProfile,
+        changePassword,
       }}
     >
       {children}

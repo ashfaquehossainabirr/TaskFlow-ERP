@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import ActiveTimerBar from './ActiveTimerBar';
 import ThemeToggle from './ThemeToggle';
-import Modal from './Modal';
+import UserMenu from './UserMenu';
 import { canManageTasks } from '../utils/roles';
 import {
   IconDashboard,
@@ -17,7 +17,6 @@ import {
   IconUsers,
   IconBarChart,
   IconChevronLeft,
-  IconLogOut,
   IconX,
   IconTarget,
   IconBriefcase,
@@ -37,11 +36,10 @@ const linkStyle = ({ isActive }) => ({
 });
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
   const isAdmin = user?.role === 'admin';
   const isManager = canManageTasks(user?.role);
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === '1';
@@ -120,14 +118,6 @@ export default function Sidebar({ isOpen, onClose }) {
         : []),
   ];
 
-  const initials = (user?.name || '?')
-    .trim()
-    .split(/\s+/)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
   return (
     <>
       {isOpen && <div className="sidebar-overlay" onClick={onClose} />}
@@ -182,86 +172,10 @@ export default function Sidebar({ isOpen, onClose }) {
             </div>
           </div>
 
-          <div className="sidebar-user" data-tooltip={`${user?.name || ''} · ${user?.role || ''}`}>
-            <div className="user-avatar">{initials}</div>
-            <div className="user-meta">
-              <span className="user-name">{user?.name}</span>
-              <span
-                className="mono user-role"
-                style={{
-                  color:
-                    user?.role === 'admin'
-                      ? 'var(--accent-cyan)'
-                      : user?.role === 'manager'
-                        ? 'var(--status-hold)'
-                        : 'var(--text-muted)',
-                }}
-              >
-                {user?.role}
-              </span>
-            </div>
-          </div>
-
-          <button className="signout-btn" onClick={() => setShowLogoutConfirm(true)} data-tooltip="Sign out">
-            <IconLogOut size={16} />
-            <span className="nav-label">Sign out</span>
-          </button>
+          <UserMenu collapsed={collapsed} />
         </div>
       </aside>
 
-      {showLogoutConfirm && (
-        <Modal title="Sign out?" onClose={() => setShowLogoutConfirm(false)} width={360}>
-          <p
-            style={{
-              fontSize: 14,
-              color: 'var(--text-secondary)',
-              lineHeight: 1.6,
-              marginTop: 0,
-              marginBottom: 20,
-            }}
-          >
-            You'll need to log back in with your email and password to continue.
-          </p>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: 10,
-            }}
-          >
-            <button
-              onClick={() => setShowLogoutConfirm(false)}
-              style={{
-                background: 'transparent',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: 8,
-                padding: '9px 16px',
-                fontSize: 13.5,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              onClick={logout}
-              style={{
-                background: 'var(--status-cancelled)',
-                color: '#fff',
-                border: 'none',
-                borderRadius: 8,
-                padding: '9px 16px',
-                fontSize: 13.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Sign out
-            </button>
-          </div>
-        </Modal>
-      )}
 
       <style>{`
         .sidebar {
@@ -457,72 +371,6 @@ export default function Sidebar({ isOpen, onClose }) {
         .sidebar-collapsed .footer-extras {
           display: none;
         }
-        .sidebar-user {
-          padding: 8px;
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
-        .user-avatar {
-          width: 30px;
-          height: 30px;
-          border-radius: 50%;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background: var(--bg-inset);
-          border: 1px solid var(--border-hairline);
-          color: var(--text-secondary);
-          font-size: 11.5px;
-          font-weight: 700;
-          font-family: var(--font-mono);
-        }
-        .user-meta {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-          min-width: 0;
-        }
-        .user-name {
-          font-size: 13px;
-          font-weight: 600;
-          color: var(--text-primary);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .user-role {
-          font-size: 11px;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-        }
-        .sidebar-collapsed .sidebar-user {
-          justify-content: center;
-          padding: 8px 0;
-        }
-        .sidebar-collapsed .user-meta {
-          display: none;
-        }
-        .signout-btn {
-          width: 100%;
-          margin-top: 8px;
-          padding: 9px 12px;
-          border-radius: 8px;
-          background: transparent;
-          border: 1px solid var(--border-hairline);
-          color: var(--text-secondary);
-          font-size: 13px;
-          font-weight: 500;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-        }
-        .sidebar-collapsed .signout-btn {
-          padding: 9px;
-        }
-
         /* --- tooltips shown only while collapsed --- */
         .sidebar-collapsed [data-tooltip] {
           position: relative;
@@ -596,9 +444,6 @@ export default function Sidebar({ isOpen, onClose }) {
           .sidebar-collapsed .footer-extras {
             display: block;
           }
-          .sidebar-collapsed .user-meta {
-            display: flex;
-          }
           .sidebar-collapsed .sidebar-head {
             flex-direction: row;
             justify-content: space-between;
@@ -609,14 +454,6 @@ export default function Sidebar({ isOpen, onClose }) {
           .sidebar-collapsed .nav-link {
             justify-content: flex-start;
             padding: 10px 14px;
-          }
-          .sidebar-collapsed .sidebar-user {
-            justify-content: flex-start;
-            padding: 8px;
-          }
-          .sidebar-collapsed .signout-btn {
-            justify-content: center;
-            padding: 9px 12px;
           }
           .sidebar-close-btn {
             display: inline-flex;

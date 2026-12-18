@@ -6,123 +6,87 @@ export default function TaskCompletionDonut({ stats, loading }) {
   const total = stats?.total ?? 0;
   const completed = stats?.delivered ?? 0;
   const pending = Math.max(0, total - completed);
-  
+  const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
   const segments = [
-    {
-      label: 'Pending',
-      value: pending,
-      color: 'var(--status-progress)',
-    },
-    {
-      label: 'Completed',
-      value: completed,
-      color: 'var(--status-delivered)',
-    },
+    { label: 'Pending', value: pending, color: 'var(--status-progress)' },
+    { label: 'Completed', value: completed, color: 'var(--status-delivered)' },
   ];
 
   return (
-    <div
-      style={{
-        background: 'var(--bg-panel)',
-        border: '1px solid var(--border-hairline-soft)',
-        borderRadius: 'var(--radius-lg)',
-        padding: 22,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 16,
-        width: '100%',
-        maxWidth: 1920,
-      }}
-    >
-      <div
-        style={{
-          fontSize: 12,
-          fontWeight: 600,
-          color: 'var(--text-secondary)',
-          textTransform: 'uppercase',
-          letterSpacing: '0.04em',
-          alignSelf: 'flex-start',
-        }}
-      >
-        Task Completion
+    <div className="dash-panel tcd">
+      <div className="dash-panel-head">
+        <span className="dash-panel-title">Task Completion</span>
+        <span className="mono tcd-total" title={loading ? undefined : exactCount(total)}>
+          {loading ? '—' : `${formatCount(total)} total`}
+        </span>
       </div>
 
-      {loading ? (
-        <div
-          style={{
-            width: 160,
-            height: 160,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Spinner />
-        </div>
-      ) : (
-        <DonutChart segments={segments} size={160} thickness={22} />
-      )}
-
-      <div
-        style={{
-          display: 'flex',
-          gap: 20,
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-        }}
-      >
-        {segments.map((s) => (
-          <div
-            key={s.label}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 7,
-            }}
-          >
-            <span
-              style={{
-                width: 9,
-                height: 9,
-                borderRadius: '50%',
-                background: s.color,
-                flexShrink: 0,
-              }}
+      <div className="tcd-body">
+        <div className="tcd-chart">
+          {loading ? (
+            <div className="tcd-spinner">
+              <Spinner />
+            </div>
+          ) : (
+            <DonutChart
+              segments={segments}
+              size={168}
+              thickness={20}
+              centerLabel={`${rate}%`}
+              centerSubLabel="completed"
             />
-            <span
-              style={{
-                fontSize: 12.5,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              {s.label}{' '}
-              <span
-                className="mono"
-                title={exactCount(s.value)}
-                style={{
-                  color: 'var(--text-primary)',
-                  fontWeight: 600,
-                }}
-              >
-                {formatCount(s.value)}
-              </span>
-            </span>
-          </div>
-        ))}
+          )}
+        </div>
+
+        <div className="tcd-legend">
+          {segments.map((s) => {
+            const pct = total > 0 ? Math.round((s.value / total) * 100) : 0;
+            return (
+              <div className="tcd-row" key={s.label}>
+                <div className="tcd-row-top">
+                  <span className="tcd-dot" style={{ background: s.color }} />
+                  <span className="tcd-row-label">{s.label}</span>
+                  <span className="mono tcd-row-value" title={exactCount(s.value)}>
+                    {loading ? '—' : formatCount(s.value)}
+                  </span>
+                </div>
+                <span className="tcd-track">
+                  <span className="tcd-fill" style={{ width: loading ? 0 : `${pct}%`, background: s.color }} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      <div
-        className="mono"
-        title={loading ? undefined : exactCount(total)}
-        style={{
-          fontSize: 13,
-          color: 'var(--text-muted)',
-          textAlign: 'center',
-        }}
-      >
-        {loading ? '—' : `${formatCount(total)} total task${total === 1 ? '' : 's'}`}
-      </div>
+      <style>{`
+        .tcd-total { font-size: 12px; color: var(--text-muted); }
+        .tcd-body {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 22px;
+        }
+        .tcd-chart { display: flex; justify-content: center; }
+        .tcd-spinner { width: 168px; height: 168px; display: flex; align-items: center; justify-content: center; }
+        .tcd-legend { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+        .tcd-row { display: flex; flex-direction: column; gap: 7px; }
+        .tcd-row-top { display: flex; align-items: center; gap: 8px; }
+        .tcd-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+        .tcd-row-label { font-size: 13px; color: var(--text-secondary); flex: 1; }
+        .tcd-row-value { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+        .tcd-track { display: block; height: 6px; border-radius: 99px; background: var(--bg-inset); overflow: hidden; }
+        .tcd-fill { display: block; height: 100%; border-radius: 99px; transition: width 0.6s cubic-bezier(0.2, 0.7, 0.3, 1); }
+
+        /* Tablet: when stacked full-width, put chart and legend side by side */
+        @media (max-width: 900px) and (min-width: 481px) {
+          .tcd-body { flex-direction: row; gap: 32px; }
+          .tcd-legend { max-width: 320px; }
+        }
+      `}</style>
     </div>
   );
 }

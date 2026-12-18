@@ -47,39 +47,9 @@ export default function PendingTasksList({ onTaskClick }) {
   }, []);
 
   return (
-    <div
-      className="pending-tasks-panel"
-      style={{
-        background: 'var(--bg-panel)',
-        border: '1px solid var(--border-hairline-soft)',
-        borderRadius: 'var(--radius-lg)',
-        padding: 22,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-        width: '100%',
-        height: '100%',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 12,
-            fontWeight: 600,
-            color: 'var(--text-secondary)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-          }}
-        >
+    <div className="dash-panel pending-tasks-panel">
+      <div className="dash-panel-head">
+        <span className="dash-panel-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span
             style={{
               width: 8,
@@ -90,15 +60,16 @@ export default function PendingTasksList({ onTaskClick }) {
             }}
           />
           Pending Tasks
-        </div>
+        </span>
         {!loading && !error && (
           <span
             className="mono pending-count-pill"
             style={{
               fontSize: 12,
-              fontWeight: 600,
-              color: 'var(--text-on-accent)',
-              background: 'var(--accent-cyan)',
+              fontWeight: 700,
+              color: 'var(--accent-cyan)',
+              background: 'color-mix(in srgb, var(--accent-cyan) 14%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--accent-cyan) 35%, transparent)',
               padding: '3px 10px',
               borderRadius: 999,
             }}
@@ -138,6 +109,10 @@ export default function PendingTasksList({ onTaskClick }) {
             textAlign: 'center',
             color: 'var(--text-muted)',
             fontSize: 13.5,
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
           No pending tasks — everything's delivered.
@@ -151,7 +126,7 @@ export default function PendingTasksList({ onTaskClick }) {
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
-            maxHeight: 235,
+            maxHeight: 290,
             overflowY: 'auto',
             paddingRight: 6,
           }}
@@ -211,6 +186,9 @@ export default function PendingTasksList({ onTaskClick }) {
       )}
 
       <style>{`
+        @media (max-width: 900px) {
+          .pending-tasks-scroll { max-height: 360px !important; }
+        }
         .pending-tasks-scroll {
           scrollbar-width: thin;
           scrollbar-color: var(--border-hairline) transparent;
@@ -250,11 +228,11 @@ export default function PendingTasksList({ onTaskClick }) {
         }
         [data-theme='light'] .pending-task-row {
           background: var(--bg-panel);
-          border-color: var(--text-info);
+          border-color: var(--border-hairline);
         }
         [data-theme='light'] .pending-task-row:not(.pending-task-row-static):hover {
-          background: var(--bg-panel);
-          border-color: color-mix(in srgb, var(--text-info) 55%, white);
+          background: var(--bg-panel-raised);
+          border-color: var(--row-glow);
         }
         .pending-task-main {
           min-width: 0;
@@ -317,10 +295,6 @@ export default function PendingTasksList({ onTaskClick }) {
           }
           .pending-task-deadline {
             width: 100%;
-          }
-          .pending-task-deadline > * {
-            width: 100%;
-            justify-content: center;
           }
           .pending-project-chip {
             max-width: 120px;

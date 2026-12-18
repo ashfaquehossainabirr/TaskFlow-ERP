@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageShell from '../components/PageShell';
@@ -409,7 +410,7 @@ export default function CalendarView() {
         }
       `}</style>
 
-      {dayModal && (
+      {dayModal && createPortal(
         <div
           onClick={() => setDayModal(null)}
           className="cal-day-modal-overlay"
@@ -434,6 +435,8 @@ export default function CalendarView() {
               padding: 20,
               width: '100%',
               maxWidth: 340,
+              maxHeight: 'calc(100dvh - 40px)',
+              overflowY: 'auto',
             }}
           >
             <div
@@ -491,7 +494,8 @@ export default function CalendarView() {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {detailTaskId && <TaskDetailModal taskId={detailTaskId} onClose={() => setDetailTaskId(null)} />}
