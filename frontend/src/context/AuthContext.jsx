@@ -41,8 +41,9 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('taskflow_user');
     setUser(null);
   }, []);
-  const updateProfile = useCallback(async (name) => {
-    const res = await api.put('/auth/profile', { name });
+  const updateProfile = useCallback(async (name, email) => {
+    const payload = email !== undefined ? { name, email } : { name };
+    const res = await api.put('/auth/profile', payload);
     localStorage.setItem('taskflow_user', JSON.stringify(res.data.user));
     setUser(res.data.user);
     return res.data.user;

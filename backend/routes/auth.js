@@ -48,6 +48,7 @@ router.get('/me', protect, async (req, res) => {
   });
 });
 // Self-service: update the logged-in user's own display name.
+// Email can only be changed by admins.
 router.put('/profile', protect, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
@@ -57,10 +58,29 @@ router.put('/profile', protect, async (req, res) => {
     if (name.length > 80) {
       return res.status(400).json({ message: 'Name must be 80 characters or fewer' });
     }
+    if (typeof req.body.email === 'string') {
+      const email = req.body.email.trim().toLowerCase();
+      if (email !== req.user.email) {
+        if (req.user.role !== 'admin') {
+          return res.status(403).json({ message: 'Only admins can change their email' });
+        }
+        if (!/^\S+@\S+\.\S+$/.test(email)) {
+          return res.status(400).json({ message: 'Please provide a valid email' });
+        }
+        const taken = await User.findOne({ email, _id: { $ne: req.user._id } });
+        if (taken) {
+          return res.status(400).json({ message: 'A user with this email already exists' });
+        }
+        req.user.email = email;
+      }
+    }
     req.user.name = name;
     await req.user.save();
     res.json({ user: req.user.toSafeObject() });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(400).json({ message: 'A user with this email already exists' });
+    }
     res.status(500).json({ message: 'Failed to update profile', error: err.message });
   }
 });

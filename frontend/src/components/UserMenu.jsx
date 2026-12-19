@@ -170,26 +170,31 @@ function AccountModal({ onClose }) {
 /* ------------------------------------------------------------------ */
 function ProfileForm() {
   const { user, updateProfile } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [name, setName] = useState(user?.name || '');
+  const [email, setEmail] = useState(user?.email || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   const trimmed = name.trim();
-  const dirty = trimmed !== (user?.name || '');
+  const trimmedEmail = email.trim().toLowerCase();
+  const dirty = trimmed !== (user?.name || '') || (isAdmin && trimmedEmail !== (user?.email || ''));
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
     if (!trimmed) return setError('Name cannot be empty.');
+    if (isAdmin && !/^\S+@\S+\.\S+$/.test(trimmedEmail)) return setError('Please enter a valid email.');
     setSaving(true);
     try {
-      await updateProfile(trimmed);
-      setName(trimmed);
-      setSuccess('Name updated.');
+      const updated = await updateProfile(trimmed, isAdmin ? trimmedEmail : undefined);
+      setName(updated.name);
+      setEmail(updated.email);
+      setSuccess('Profile updated.');
     } catch (err) {
-      setError(errMsg(err, 'Could not update your name.'));
+      setError(errMsg(err, 'Could not update your profile.'));
     } finally {
       setSaving(false);
     }
@@ -218,11 +223,34 @@ function ProfileForm() {
       </label>
       <label className="um-field">
         <span className="um-label">Email</span>
-        <input className="um-input" value={user?.email || ''} disabled readOnly />
-        <span className="um-hint">Contact an admin to change your email.</span>
+        {isAdmin ? (
+          <input
+            className="um-input"
+            type="email"
+            value={email}
+            autoComplete="email"
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setSuccess('');
+            }}
+          />
+        ) : (
+          <>
+            <input className="um-input" value={user?.email || ''} disabled readOnly />
+            <span className="um-hint">Contact an admin to change your email.</span>
+          </>
+        )}
       </label>
       <div className="um-actions">
-        <button type="button" className="um-btn um-btn-ghost" disabled={!dirty || saving} onClick={() => setName(user?.name || '')}>
+        <button
+          type="button"
+          className="um-btn um-btn-ghost"
+          disabled={!dirty || saving}
+          onClick={() => {
+            setName(user?.name || '');
+            setEmail(user?.email || '');
+          }}
+        >
           Reset
         </button>
         <button type="submit" className="um-btn um-btn-primary" disabled={!dirty || saving}>
