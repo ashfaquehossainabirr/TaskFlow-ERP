@@ -26,8 +26,9 @@ const PRIORITY_COLOR = {
 function greeting() {
   const h = new Date().getHours();
   if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (h < 16) return 'Good afternoon';
+  if (h < 20) return 'Good evening';
+  return 'Good night';
 }
 
 export default function Overview() {
