@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
+import api from '../api/axios';
 import {
   IconChevronsUpDown,
   IconLogOut,
@@ -173,13 +174,34 @@ function ProfileForm() {
   const isAdmin = user?.role === 'admin';
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
+  const [brand, setBrand] = useState('');
+  const [savedBrand, setSavedBrand] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let active = true;
+    api
+      .get('/settings/brand')
+      .then((res) => {
+        if (!active) return;
+        setBrand(res.data.brandName);
+        setSavedBrand(res.data.brandName);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
+
   const trimmed = name.trim();
   const trimmedEmail = email.trim().toLowerCase();
-  const dirty = trimmed !== (user?.name || '') || (isAdmin && trimmedEmail !== (user?.email || ''));
+  const trimmedBrand = brand.trim();
+  const profileDirty = trimmed !== (user?.name || '') || (isAdmin && trimmedEmail !== (user?.email || ''));
+  const brandDirty = isAdmin && savedBrand !== '' && trimmedBrand !== savedBrand;
+  const dirty = profileDirty || brandDirty;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -187,11 +209,19 @@ function ProfileForm() {
     setSuccess('');
     if (!trimmed) return setError('Name cannot be empty.');
     if (isAdmin && !/^\S+@\S+\.\S+$/.test(trimmedEmail)) return setError('Please enter a valid email.');
+    if (brandDirty && !trimmedBrand) return setError('Company / brand name cannot be empty.');
     setSaving(true);
     try {
-      const updated = await updateProfile(trimmed, isAdmin ? trimmedEmail : undefined);
-      setName(updated.name);
-      setEmail(updated.email);
+      if (profileDirty) {
+        const updated = await updateProfile(trimmed, isAdmin ? trimmedEmail : undefined);
+        setName(updated.name);
+        setEmail(updated.email);
+      }
+      if (brandDirty) {
+        const res = await api.put('/settings/brand', { brandName: trimmedBrand });
+        setBrand(res.data.brandName);
+        setSavedBrand(res.data.brandName);
+      }
       setSuccess('Profile updated.');
     } catch (err) {
       setError(errMsg(err, 'Could not update your profile.'));
@@ -241,6 +271,22 @@ function ProfileForm() {
           </>
         )}
       </label>
+      {isAdmin && (
+        <label className="um-field">
+          <span className="um-label">Company / Brand name</span>
+          <input
+            className="um-input"
+            value={brand}
+            maxLength={80}
+            placeholder="TaskFlow ERP"
+            onChange={(e) => {
+              setBrand(e.target.value);
+              setSuccess('');
+            }}
+          />
+          <span className="um-hint">Shown as the title on all generated PDF documents.</span>
+        </label>
+      )}
       <div className="um-actions">
         <button
           type="button"
@@ -249,6 +295,7 @@ function ProfileForm() {
           onClick={() => {
             setName(user?.name || '');
             setEmail(user?.email || '');
+            setBrand(savedBrand);
           }}
         >
           Reset

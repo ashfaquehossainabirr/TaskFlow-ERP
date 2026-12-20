@@ -253,7 +253,7 @@ router.get('/:id/pdf', async (req, res) => {
     const [year, monthNum] = record.month.split('-').map(Number);
     const monthLabel = new Date(year, monthNum - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
-    const doc = newDocument();
+    const doc = await newDocument();
     streamPdf(res, doc, `Payslip-${record.employee?.name || 'employee'}-${record.month}.pdf`);
 
     drawBrandHeader(doc, 'PAYSLIP', monthLabel);

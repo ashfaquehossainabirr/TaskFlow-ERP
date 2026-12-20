@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { EXPENSE_CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from '../erp/badges';
+import DatePicker from './DatePicker';
 
 const toDateInputValue = (d) => {
   if (!d) return '';
@@ -89,7 +90,7 @@ export default function ExpenseFormModal({ expense, onClose, onSaved, onSubmit }
         <div className="form-grid-2">
           <div style={fieldWrap}>
             <label style={labelStyle}>Date</label>
-            <input type="date" style={inputStyle} value={form.date} onChange={update('date')} />
+            <DatePicker style={inputStyle} value={form.date} onChange={update('date')} />
           </div>
           <div style={fieldWrap}>
             <label style={labelStyle}>Payment method</label>

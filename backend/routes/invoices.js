@@ -81,7 +81,7 @@ router.get('/:id/pdf', async (req, res) => {
       .populate('project', 'name');
     if (!invoice) return res.status(404).json({ message: 'Invoice not found' });
 
-    const doc = newDocument();
+    const doc = await newDocument();
     streamPdf(res, doc, `${invoice.invoiceNumber}.pdf`);
 
     drawBrandHeader(doc, 'INVOICE', invoice.invoiceNumber);

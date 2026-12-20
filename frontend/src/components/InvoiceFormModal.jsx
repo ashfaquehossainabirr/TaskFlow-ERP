@@ -4,6 +4,7 @@ import SearchSelect from './SearchSelect';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { INVOICE_STATUS_LABELS } from '../erp/badges';
 import { exactMoney } from '../utils/currency';
+import DatePicker from './DatePicker';
 
 const toDateInputValue = (d) => {
   if (!d) return '';
@@ -97,7 +98,47 @@ export default function InvoiceFormModal({ invoice, clients, projects, onClose, 
         .form-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
         @media (max-width: 480px) { .form-grid-2, .form-grid-3 { grid-template-columns: 1fr; } }
         .item-row { display: grid; grid-template-columns: 1fr 70px 90px 90px 28px; gap: 8px; align-items: center; margin-bottom: 8px; }
-        @media (max-width: 560px) { .item-row { grid-template-columns: 1fr 1fr; } }
+        .item-row > * { min-width: 0; }
+        .item-lbl { display: none; font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+        .item-head span { font-size: 11px; color: var(--text-muted); text-transform: uppercase; }
+        .item-amt-val { font-size: 13px; font-weight: 600; }
+        .item-remove { background: transparent; border: none; color: var(--status-cancelled); cursor: pointer; font-size: 16px; }
+
+        /* Tablet and mobile: each line item becomes a labelled card */
+        @media (max-width: 1024px) {
+          .item-head { display: none; }
+          .item-card {
+            grid-template-areas: 'desc desc desc rm' 'qty rate amt amt';
+            grid-template-columns: 1fr 1fr 1fr 40px;
+            gap: 10px 10px;
+            align-items: end;
+            padding: 12px;
+            margin-bottom: 10px;
+            background: var(--bg-inset);
+            border: 1px solid var(--border-hairline);
+            border-radius: 10px;
+          }
+          .item-lbl { display: block; }
+          .item-desc { grid-area: desc; }
+          .item-qty { grid-area: qty; }
+          .item-rate { grid-area: rate; }
+          .item-amt { grid-area: amt; }
+          .item-remove {
+            grid-area: rm;
+            width: 40px; height: 40px;
+            display: flex; align-items: center; justify-content: center;
+            border: 1px solid var(--border-hairline); border-radius: 8px;
+            font-size: 20px; line-height: 1;
+          }
+          .item-amt-val {
+            display: flex; align-items: center; justify-content: flex-start;
+            min-height: 40px; padding: 0 12px; font-size: 14px;
+            border: 1px dashed var(--border-hairline); border-radius: 8px;
+          }
+        }
+        @media (max-width: 420px) {
+          .item-card { grid-template-areas: 'desc desc desc rm' 'qty rate rate rate' 'amt amt amt amt'; grid-template-columns: 1fr 1fr 1fr 40px; }
+        }
       `}</style>
       <form onSubmit={handleSubmit}>
         {error && <div style={errorBanner}>{error}</div>}
@@ -141,56 +182,63 @@ export default function InvoiceFormModal({ invoice, clients, projects, onClose, 
           </div>
           <div style={fieldWrap}>
             <label style={labelStyle}>Issue date</label>
-            <input type="date" style={inputStyle} value={form.issueDate} onChange={update('issueDate')} />
+            <DatePicker style={inputStyle} value={form.issueDate} onChange={update('issueDate')} />
           </div>
           <div style={fieldWrap}>
             <label style={labelStyle}>Due date</label>
-            <input type="date" style={inputStyle} value={form.dueDate} onChange={update('dueDate')} />
+            <DatePicker style={inputStyle} value={form.dueDate} onChange={update('dueDate')} />
           </div>
         </div>
 
         <div style={{ ...fieldWrap, marginTop: 4 }}>
           <label style={labelStyle}>Line items</label>
-          <div className="item-row" style={{ marginBottom: 4 }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Description</span>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Qty</span>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Rate</span>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Amount</span>
+          <div className="item-row item-head" style={{ marginBottom: 4 }}>
+            <span>Description</span>
+            <span>Qty</span>
+            <span>Rate</span>
+            <span>Amount</span>
             <span />
           </div>
           {items.map((it, idx) => (
-            <div className="item-row" key={idx}>
-              <input
-                style={inputStyle}
-                value={it.description}
-                onChange={updateItem(idx, 'description')}
-                placeholder="e.g. Frontend development — Sprint 3"
-              />
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                style={inputStyle}
-                value={it.quantity}
-                onChange={updateItem(idx, 'quantity')}
-              />
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                style={inputStyle}
-                value={it.rate}
-                onChange={updateItem(idx, 'rate')}
-              />
-              <div style={{ fontSize: 13, fontWeight: 600 }} className="mono">
-                {exactMoney((Number(it.quantity) || 0) * (Number(it.rate) || 0))}
+            <div className="item-row item-card" key={idx}>
+              <div className="item-desc">
+                <span className="item-lbl">Description</span>
+                <input
+                  style={inputStyle}
+                  value={it.description}
+                  onChange={updateItem(idx, 'description')}
+                  placeholder="e.g. Frontend development — Sprint 3"
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => removeItem(idx)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--status-cancelled)', cursor: 'pointer', fontSize: 16 }}
-                aria-label="Remove item"
-              >
+              <div className="item-qty">
+                <span className="item-lbl">Qty</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  style={inputStyle}
+                  value={it.quantity}
+                  onChange={updateItem(idx, 'quantity')}
+                />
+              </div>
+              <div className="item-rate">
+                <span className="item-lbl">Rate</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  style={inputStyle}
+                  value={it.rate}
+                  onChange={updateItem(idx, 'rate')}
+                />
+              </div>
+              <div className="item-amt">
+                <span className="item-lbl">Amount</span>
+                <div className="item-amt-val mono">
+                  {exactMoney((Number(it.quantity) || 0) * (Number(it.rate) || 0))}
+                </div>
+              </div>
+              <button type="button" className="item-remove" onClick={() => removeItem(idx)} aria-label="Remove item">
                 ×
               </button>
             </div>

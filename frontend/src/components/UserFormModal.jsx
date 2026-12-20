@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
+import DatePicker from './DatePicker';
 
 export default function UserFormModal({ user, managers, currentUser, onClose, onSaved, onSubmit }) {
   const isEdit = Boolean(user);
@@ -200,7 +201,7 @@ export default function UserFormModal({ user, managers, currentUser, onClose, on
           </div>
           <div style={fieldWrap}>
             <label style={labelStyle}>Date of joining</label>
-            <input type="date" style={inputStyle} value={form.dateOfJoining} onChange={update('dateOfJoining')} />
+            <DatePicker style={inputStyle} value={form.dateOfJoining} onChange={update('dateOfJoining')} />
           </div>
         </div>
 

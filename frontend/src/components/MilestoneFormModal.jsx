@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { MILESTONE_STATUS_LABELS } from './ProjectStatusBadge';
+import DatePicker from './DatePicker';
 
 const toDateInputValue = (d) => {
   if (!d) return '';
@@ -77,7 +78,7 @@ export default function MilestoneFormModal({ milestone, onClose, onSaved, onSubm
 
         <div style={fieldWrap}>
           <label style={labelStyle}>Due date</label>
-          <input type="date" style={inputStyle} value={form.dueDate} onChange={update('dueDate')} />
+          <DatePicker style={inputStyle} value={form.dueDate} onChange={update('dueDate')} />
         </div>
 
         <div style={fieldWrap}>

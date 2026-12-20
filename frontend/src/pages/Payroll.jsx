@@ -8,6 +8,7 @@ import api from '../api/axios';
 import { downloadFile } from '../utils/download';
 import { exactBDT } from '../utils/currency';
 import { PAYROLL_STATUS_COLORS, pillStyle } from '../erp/badges';
+import DatePicker from '../components/DatePicker';
 
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -112,8 +113,9 @@ export default function Payroll() {
       subtitle="Generate and manage monthly payslips from employee salaries."
       actions={
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            type="month"
+          <DatePicker
+            mode="month"
+            required
             value={month}
             onChange={(e) => setMonth(e.target.value)}
             style={{

@@ -271,3 +271,115 @@ textarea:focus-visible {
     transition-duration: 0.001ms !important;
   }
 }
+/* ---------- DatePicker ---------- */
+.dp-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.dp-trigger:hover:not(:disabled) { border-color: var(--text-muted) !important; }
+.dp-trigger:focus-visible,
+.dp-trigger.is-open {
+  outline: none;
+  border-color: var(--accent-cyan) !important;
+  box-shadow: 0 0 0 3px var(--accent-cyan-dim);
+}
+.dp-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.dp-value { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-placeholder { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-icon { display: inline-flex; flex: none; color: var(--accent-cyan); }
+
+.dp-pop {
+  position: fixed;
+  z-index: 1200;
+  box-sizing: border-box;
+  padding: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  animation: dp-in 0.14s ease-out;
+}
+[data-theme='light'] .dp-pop { box-shadow: 0 18px 36px -14px rgba(23, 31, 39, 0.28), 0 2px 8px rgba(23, 31, 39, 0.08); }
+@keyframes dp-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+.dp-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+.dp-title {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dp-title:hover { background: var(--bg-inset); }
+.dp-title-static { text-align: center; cursor: default; }
+.dp-title-static:hover { background: transparent; }
+.dp-nav {
+  width: 32px; height: 32px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline-soft);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.dp-nav:hover { color: var(--accent-cyan); border-color: var(--accent-cyan-dim); }
+
+.dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dp-weekdays { margin-bottom: 4px; }
+.dp-weekdays span {
+  text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  color: var(--text-muted); padding: 4px 0; text-transform: uppercase;
+}
+.dp-day, .dp-month {
+  aspect-ratio: 1 / 1;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.dp-day:hover:not(:disabled), .dp-month:hover:not(:disabled) { background: var(--bg-inset); border-color: var(--border-hairline); }
+.dp-day.is-today, .dp-month.is-today { border-color: var(--accent-cyan-dim); color: var(--accent-cyan); font-weight: 600; }
+.dp-day.is-selected, .dp-month.is-selected {
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: var(--text-on-accent);
+  font-weight: 700;
+}
+.dp-day:disabled, .dp-month:disabled { color: var(--text-muted); opacity: 0.4; cursor: not-allowed; }
+.dp-day:focus-visible, .dp-month:focus-visible, .dp-nav:focus-visible, .dp-title:focus-visible, .dp-link:focus-visible {
+  outline: 2px solid var(--accent-cyan); outline-offset: 1px;
+}
+
+.dp-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dp-month { aspect-ratio: auto; height: 44px; font-size: 14px; }
+
+.dp-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-hairline-soft);
+}
+.dp-link {
+  background: transparent; border: none; cursor: pointer; padding: 6px 8px; border-radius: 8px;
+  color: var(--accent-cyan); font-family: inherit; font-size: 13px; font-weight: 600;
+}
+.dp-link:hover { background: var(--bg-inset); }
+.dp-link-muted { color: var(--text-secondary); }

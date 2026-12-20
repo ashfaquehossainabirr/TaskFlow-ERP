@@ -3,6 +3,7 @@ import PageShell from '../components/PageShell';
 import Spinner from '../components/Spinner';
 import api from '../api/axios';
 import { ATTENDANCE_STATUS_LABELS, ATTENDANCE_STATUS_COLORS, pillStyle } from '../erp/badges';
+import DatePicker from '../components/DatePicker';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -202,8 +203,8 @@ export default function Attendance() {
       subtitle="Mark daily attendance for your team."
       actions={
         <div className="attendance-actions">
-          <input
-            type="date"
+          <DatePicker
+            required
             value={date}
             onChange={(e) => setDate(e.target.value)}
             className="attendance-date-input"
@@ -267,8 +268,8 @@ export default function Attendance() {
           <div className="off-day-fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 14 }}>
             <label style={offDayLabelStyle}>
               Start date
-              <input
-                type="date"
+              <DatePicker
+                required
                 value={offDayStart}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -280,7 +281,7 @@ export default function Attendance() {
             </label>
             <label style={offDayLabelStyle}>
               End date
-              <input type="date" value={offDayEnd} min={offDayStart} onChange={(e) => setOffDayEnd(e.target.value)} style={offDayInputStyle} />
+              <DatePicker required value={offDayEnd} min={offDayStart} onChange={(e) => setOffDayEnd(e.target.value)} style={offDayInputStyle} />
             </label>
             <label style={offDayLabelStyle}>
               Reason / notes (optional)

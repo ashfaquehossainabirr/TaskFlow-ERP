@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { PROJECT_STATUS_LABELS } from './ProjectStatusBadge';
+import DatePicker from './DatePicker';
 
 const toDateInputValue = (d) => {
   if (!d) return '';
@@ -117,12 +118,11 @@ export default function ProjectFormModal({ project, onClose, onSaved, onSubmit }
         <div className="form-grid-2">
           <div style={fieldWrap}>
             <label style={labelStyle}>Start date</label>
-            <input type="date" style={inputStyle} value={form.startDate} onChange={update('startDate')} />
+            <DatePicker style={inputStyle} value={form.startDate} onChange={update('startDate')} />
           </div>
           <div style={fieldWrap}>
             <label style={labelStyle}>Target end date</label>
-            <input
-              type="date"
+            <DatePicker
               style={inputStyle}
               value={form.targetEndDate}
               onChange={update('targetEndDate')}

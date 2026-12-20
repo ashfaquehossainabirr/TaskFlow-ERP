@@ -1,4 +1,6 @@
 const PDFDocument = require('pdfkit');
+const QRCode = require('qrcode');
+const Setting = require('../models/Setting');
 
 const INK = '#1a2028';
 const MUTED = '#6b7280';
@@ -13,8 +15,49 @@ function bdt(value) {
   return `Tk ${(Number(value) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function newDocument() {
-  return new PDFDocument({ size: 'A4', margin: 50 });
+// Public page opened when someone scans the QR code printed on every document.
+function confidentialNoticeUrl() {
+  const base = (process.env.PUBLIC_APP_URL || process.env.CLIENT_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/+$/, '');
+  return `${base}/confidential`;
+}
+
+const QR_SIZE = 72;
+const PAGE_BOTTOM_MARGIN = 110; // leaves room below the content for the QR code and its label
+
+// "Scan Here" label + QR code in the bottom-right corner, inside the bottom margin so they never overlap content.
+function drawQr(doc) {
+  const x = doc.page.width - 50 - QR_SIZE;
+  const y = doc.page.height - 18 - QR_SIZE;
+  const prevX = doc.x;
+  const prevY = doc.y;
+  const prevBottom = doc.page.margins.bottom;
+  const prevFont = doc._font;
+  const prevSize = doc._fontSize;
+  const prevFill = doc._fillColor;
+
+  doc.page.margins.bottom = 0; // text drawn in the margin must not trigger a new page
+  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('Scan Here', x, y - 12, { width: QR_SIZE, align: 'center', lineBreak: false });
+  doc.page.margins.bottom = prevBottom;
+
+  doc.image(doc._qrBuffer, x, y, { width: QR_SIZE, height: QR_SIZE });
+  if (prevFont?.name) doc.font(prevFont.name);
+  if (prevSize) doc.fontSize(prevSize);
+  if (prevFill) doc.fillColor(...prevFill);
+  doc.x = prevX;
+  doc.y = prevY;
+}
+
+async function newDocument() {
+  const [brandName, qrBuffer] = await Promise.all([
+    Setting.getBrandName(),
+    QRCode.toBuffer(confidentialNoticeUrl(), { type: 'png', margin: 1, width: 240, errorCorrectionLevel: 'M' }),
+  ]);
+  const doc = new PDFDocument({ size: 'A4', margins: { top: 50, left: 50, right: 50, bottom: PAGE_BOTTOM_MARGIN } });
+  doc._brandName = brandName;
+  doc._qrBuffer = qrBuffer;
+  drawQr(doc);
+  doc.on('pageAdded', () => drawQr(doc));
+  return doc;
 }
 
 function streamPdf(res, doc, filename) {
@@ -25,7 +68,7 @@ function streamPdf(res, doc, filename) {
 
 // Brand header row shared by every document type.
 function drawBrandHeader(doc, docType, docSubtitle) {
-  doc.fillColor(ACCENT).font('Helvetica-Bold').fontSize(18).text('TaskFlow ERP', 50, 50);
+  doc.fillColor(ACCENT).font('Helvetica-Bold').fontSize(18).text(doc._brandName || Setting.DEFAULT_BRAND_NAME, 50, 50, { width: 300, height: 24, ellipsis: true });
   doc.fillColor(MUTED).font('Helvetica').fontSize(9).text('Developed by Ashfaque Hossain Abir', 50, 72);
 
   doc.fillColor(INK).font('Helvetica-Bold').fontSize(20).text(docType, 0, 50, { align: 'right' });

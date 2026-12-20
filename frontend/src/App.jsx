@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
+import Confidential from './pages/Confidential';
 import Overview from './pages/Overview';
 import Tasks from './pages/Tasks';
 import DeadlineWatch from './pages/DeadlineWatch';
@@ -24,6 +25,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/confidential" element={<Confidential />} />
       <Route
         path="/"
         element={

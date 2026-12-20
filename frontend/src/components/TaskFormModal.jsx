@@ -4,6 +4,7 @@ import EmployeeSearchSelect from './EmployeeSearchSelect';
 import SearchSelect from './SearchSelect';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { STATUS_LABELS } from '../utils/deadline';
+import DatePicker from './DatePicker';
 
 const toDateInputValue = (d) => {
   if (!d) return '';
@@ -194,7 +195,7 @@ export default function TaskFormModal({ task, employees, projects, onClose, onSa
 
           <div style={gridFieldWrap}>
             <label style={labelStyle}>Deadline</label>
-            <input type="date" style={inputStyle} value={form.deadline} onChange={update('deadline')} />
+            <DatePicker style={inputStyle} value={form.deadline} onChange={update('deadline')} />
           </div>
 
           <div className="tf-field-full" style={gridFieldWrap}>
