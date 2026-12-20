@@ -1,4 +1,4 @@
-# TaskFlow ERP — Project, CRM, Finance & HR System
+# TaskFlow ERP — Project, CRM, Finance & HR System (Updated)
 
 A full-stack ERP built with **React (Vite)**, **Express**, and **MongoDB**, extended from the original
 TaskFlow task manager into a lightweight ERP for IT agencies and small software companies.
