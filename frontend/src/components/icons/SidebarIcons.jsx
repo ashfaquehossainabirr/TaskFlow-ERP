@@ -117,6 +117,15 @@ export function IconBarChart(props) {
   );
 }
 
+export function IconPieChart(props) {
+  return (
+    <Svg {...props}>
+      <path d="M12 3.5v8.5h8.5A8.5 8.5 0 0012 3.5z" />
+      <path d="M10 5.2A8.5 8.5 0 1018.8 14H10V5.2z" />
+    </Svg>
+  );
+}
+
 export function IconChevronLeft(props) {
   return (
     <Svg {...props}>

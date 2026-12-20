@@ -20,6 +20,7 @@ import Attendance from './pages/Attendance';
 import MyAttendance from './pages/MyAttendance';
 import Kpi from './pages/Kpi';
 import Payroll from './pages/Payroll';
+import Reports from './pages/Reports';
 import ProtectedRoute from './components/ProtectedRoute';
 export default function App() {
   return (
@@ -183,6 +184,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <Overview />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/reports"
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'manager']}>
+            <Reports />
           </ProtectedRoute>
         }
       />

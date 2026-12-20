@@ -16,6 +16,7 @@ import {
   IconNotebook,
   IconUsers,
   IconBarChart,
+  IconPieChart,
   IconChevronLeft,
   IconX,
   IconTarget,
@@ -64,6 +65,7 @@ export default function Sidebar({ isOpen, onClose }) {
     {
       items: [
         { to: '/', end: true, label: 'Overview', Icon: IconDashboard },
+        ...(isManager ? [{ to: '/reports', label: 'Analysis Reports', Icon: IconPieChart }] : []),
         { to: '/projects', label: 'Projects', Icon: IconFolder },
         { to: '/tasks', label: isManager ? 'All Tasks' : 'My Tasks', Icon: IconCheckSquare },
         { to: '/kanban', label: 'Kanban Board', Icon: IconColumns },
