@@ -26,6 +26,9 @@ export function getInitials(name) {
 const roleColor = (role) =>
   role === 'admin' ? 'var(--accent-cyan)' : role === 'manager' ? 'var(--status-hold)' : 'var(--text-muted)';
 
+// How long the "Signing out…" state stays visible before the session ends.
+const SIGN_OUT_DELAY_MS = 3000;
+
 const errMsg = (err, fallback) => err?.response?.data?.message || fallback;
 
 /* ------------------------------------------------------------------ */
@@ -67,10 +70,11 @@ function AccountModal({ onClose }) {
   const { user, logout } = useAuth();
   const [tab, setTab] = useState('profile');
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const boxRef = useRef(null);
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => e.key === 'Escape' && !signingOut && onClose();
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -79,15 +83,24 @@ function AccountModal({ onClose }) {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, [onClose, signingOut]);
+
+  // The popup can't be dismissed once sign out has started.
+  const handleClose = () => {
+    if (!signingOut) onClose();
+  };
 
   const handleSignOut = () => {
-    onClose();
-    logout();
+    if (signingOut) return;
+    setSigningOut(true);
+    setTimeout(() => {
+      onClose();
+      logout();
+    }, SIGN_OUT_DELAY_MS);
   };
 
   return createPortal(
-    <div className="um-overlay" onClick={onClose}>
+    <div className="um-overlay" onClick={handleClose}>
       <div
         ref={boxRef}
         tabIndex={-1}
@@ -97,7 +110,7 @@ function AccountModal({ onClose }) {
         aria-labelledby="um-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <button type="button" className="um-close" onClick={onClose} aria-label="Close">
+        <button type="button" className="um-close" onClick={handleClose} disabled={signingOut} aria-label="Close">
           <IconX size={16} />
         </button>
 
@@ -145,11 +158,23 @@ function AccountModal({ onClose }) {
             <div className="um-confirm">
               <span>Sign out of TaskFlow?</span>
               <div className="um-confirm-actions">
-                <button type="button" className="um-btn um-btn-ghost" onClick={() => setConfirmSignOut(false)}>
+                <button
+                  type="button"
+                  className="um-btn um-btn-ghost"
+                  onClick={() => setConfirmSignOut(false)}
+                  disabled={signingOut}
+                >
                   Cancel
                 </button>
-                <button type="button" className="um-btn um-btn-danger" onClick={handleSignOut}>
-                  Sign out
+                <button
+                  type="button"
+                  className="um-btn um-btn-danger"
+                  onClick={handleSignOut}
+                  disabled={signingOut}
+                  aria-busy={signingOut}
+                >
+                  {signingOut && <span className="um-spinner" aria-hidden="true" />}
+                  {signingOut ? 'Signing out…' : 'Sign out'}
                 </button>
               </div>
             </div>
@@ -679,8 +704,26 @@ const modalCss = `
   .um-btn-primary:not(:disabled):hover { opacity: 0.9; }
   .um-btn-ghost { background: transparent; color: var(--text-secondary); border-color: var(--border-hairline); font-weight: 600; }
   .um-btn-ghost:not(:disabled):hover { color: var(--text-primary); background: var(--bg-panel-raised); }
-  .um-btn-danger { background: var(--status-cancelled); color: #fff; }
-  .um-btn-danger:hover { opacity: 0.9; }
+  .um-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--status-cancelled);
+    color: #fff;
+  }
+  .um-btn-danger:not(:disabled):hover { opacity: 0.9; }
+  .um-btn-danger:disabled { opacity: 0.85; cursor: progress; }
+  .um-spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.4);
+    border-top-color: #fff;
+    border-radius: 50%;
+    flex-shrink: 0;
+    animation: um-spin 0.7s linear infinite;
+  }
+  @keyframes um-spin { to { transform: rotate(360deg); } }
 
   .um-foot {
     padding: 16px 24px 22px;
