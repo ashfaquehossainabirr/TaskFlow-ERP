@@ -1,42 +1,43 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
 import ExpenseFormModal from '../components/ExpenseFormModal';
 import ConfirmModal from '../components/ConfirmModal';
-import Spinner from '../components/Spinner';
+import DataTable from '../components/DataTable';
 import SearchInput from '../components/SearchInput';
+import StatGrid from '../components/StatGrid';
 import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
 import { exactBDT } from '../utils/currency';
+import { formatDay } from '../utils/date';
+import { toast } from '../utils/toast';
 import { EXPENSE_CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from '../erp/badges';
 
 export default function Expenses() {
   const [expenses, setExpenses] = useState([]);
   const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (categoryFilter) params.category = categoryFilter;
-      const [expRes, statsRes] = await Promise.all([
-        api.get('/expenses', { params }),
+  const { loading, error, reload } = useLoader(
+    () =>
+      Promise.all([
+        api.get('/expenses', { params: categoryFilter ? { category: categoryFilter } : {} }),
         api.get('/expenses/stats'),
-      ]);
+      ]),
+    ([expRes, statsRes]) => {
       setExpenses(expRes.data);
       setStats(statsRes.data);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [categoryFilter]
+  );
 
-  useEffect(() => {
-    load();
-  }, [categoryFilter]);
+  const openForm = (expense = null) => {
+    setEditingExpense(expense);
+    setShowForm(true);
+  };
 
   const handleSubmit = async (form, id) => {
     if (id) {
@@ -48,75 +49,74 @@ export default function Expenses() {
 
   const performDelete = async () => {
     await api.delete(`/expenses/${confirmDelete._id}`);
-    setExpenses((list) => list.filter((e) => e._id !== confirmDelete._id));
+    toast.success(`"${confirmDelete.title}" was deleted.`);
     setConfirmDelete(null);
+    reload();
   };
 
   const filteredExpenses = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return expenses;
-    return expenses.filter((e) => {
-      const title = (e.title || '').toLowerCase();
-      const vendor = (e.vendor || '').toLowerCase();
-      const category = (EXPENSE_CATEGORY_LABELS[e.category] || '').toLowerCase();
-      return title.includes(q) || vendor.includes(q) || category.includes(q);
-    });
+    return expenses.filter((e) =>
+      [e.title, e.vendor, EXPENSE_CATEGORY_LABELS[e.category]].some((text) => (text || '').toLowerCase().includes(q))
+    );
   }, [expenses, search]);
 
   const total = useMemo(() => filteredExpenses.reduce((sum, e) => sum + e.amount, 0), [filteredExpenses]);
+  const isFiltered = Boolean(search.trim() || categoryFilter);
+
+  const columns = [
+    { key: 'title', label: 'Title', variant: 'title', render: (e) => <span className="dt-main">{e.title}</span> },
+    { key: 'category', label: 'Category', render: (e) => EXPENSE_CATEGORY_LABELS[e.category] },
+    { key: 'vendor', label: 'Vendor', render: (e) => e.vendor || '—' },
+    { key: 'payment', label: 'Payment', render: (e) => PAYMENT_METHOD_LABELS[e.paymentMethod] },
+    { key: 'date', label: 'Date', nowrap: true, render: (e) => formatDay(e.date) },
+    { key: 'amount', label: 'Amount', mono: true, render: (e) => exactBDT(e.amount) },
+    {
+      key: 'actions',
+      variant: 'actions',
+      render: (e) => (
+        <div className="btn-row">
+          <button type="button" className="btn btn-sm" onClick={() => openForm(e)}>
+            Edit
+          </button>
+          <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(e)}>
+            Delete
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  let emptyLabel = 'No expenses recorded yet.';
+  if (search.trim()) emptyLabel = `No expenses match "${search}".`;
+  else if (categoryFilter) emptyLabel = `No expenses in ${EXPENSE_CATEGORY_LABELS[categoryFilter]}.`;
 
   return (
     <PageShell
       title="Expenses"
-      subtitle="Company spending — subscriptions, contractors, and overhead."
+      subtitle="Company spending: subscriptions, contractors, and overhead."
       actions={
-        <button
-          onClick={() => {
-            setEditingExpense(null);
-            setShowForm(true);
-          }}
-          style={{
-            background: 'var(--accent-cyan)',
-            color: 'var(--text-on-accent)',
-            border: 'none',
-            borderRadius: 8,
-            padding: '10px 18px',
-            fontSize: 13.5,
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
+        <button type="button" className="btn btn-primary" onClick={() => openForm()}>
           + New expense
         </button>
       }
     >
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 22 }}>
-        <div style={cardStyle}>
-          <div style={cardLabelStyle}>This month</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700 }}>
-            {exactBDT(stats?.thisMonthTotal ?? 0)}
-          </div>
-        </div>
-        <div style={cardStyle}>
-          <div style={cardLabelStyle}>Filtered total</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700 }}>
-            {exactBDT(total)}
-          </div>
-        </div>
-      </div>
+      <StatGrid
+        items={[
+          { label: 'This month', value: exactBDT(stats?.thisMonthTotal) },
+          { label: isFiltered ? 'Filtered total' : 'All-time total', value: exactBDT(total) },
+          { label: isFiltered ? 'Matching entries' : 'Entries', value: filteredExpenses.length },
+        ]}
+      />
 
-      <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search by title, vendor, or category…" />
         <select
+          className="field"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-          }}
+          aria-label="Filter by category"
         >
           <option value="">All categories</option>
           {Object.entries(EXPENSE_CATEGORY_LABELS).map(([v, l]) => (
@@ -125,90 +125,18 @@ export default function Expenses() {
             </option>
           ))}
         </select>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search expenses by title, vendor, or category…" />
-        {search && (
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-            {filteredExpenses.length} of {expenses.length} match
-          </span>
-        )}
       </div>
 
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-hairline-soft)',
-          borderRadius: 'var(--radius-lg)',
-          overflow: 'hidden',
-          padding: 10,
-        }}
-      >
-        <div style={{ overflowX: 'auto', maxHeight: 560, overflowY: 'auto', paddingRight: 6 }}>
-          <table style={{ width: '100%', minWidth: 820, borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg-panel)' }}>
-              <tr>
-                {['Title', 'Category', 'Vendor', 'Payment', 'Date', 'Amount', ''].map((h) => (
-                  <th key={h} style={thStyle}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <Spinner label="Loading expenses…" />
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {!loading && expenses.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No expenses recorded yet.
-                  </td>
-                </tr>
-              )}
-              {!loading && expenses.length > 0 && filteredExpenses.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No expenses match "{search}".
-                  </td>
-                </tr>
-              )}
-              {filteredExpenses.map((e) => (
-                <tr key={e._id}>
-                  <td style={tdStyle}>{e.title}</td>
-                  <td style={tdStyle}>{EXPENSE_CATEGORY_LABELS[e.category]}</td>
-                  <td style={tdStyle}>{e.vendor || '—'}</td>
-                  <td style={tdStyle}>{PAYMENT_METHOD_LABELS[e.paymentMethod]}</td>
-                  <td style={tdStyle}>{new Date(e.date).toLocaleDateString()}</td>
-                  <td style={tdStyle} className="mono">
-                    {exactBDT(e.amount)}
-                  </td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        onClick={() => {
-                          setEditingExpense(e);
-                          setShowForm(true);
-                        }}
-                        style={iconBtnStyle}
-                      >
-                        Edit
-                      </button>
-                      <button onClick={() => setConfirmDelete(e)} style={{ ...iconBtnStyle, color: 'var(--status-cancelled)' }}>
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredExpenses}
+        loading={loading}
+        loadingLabel="Loading expenses…"
+        error={error}
+        onRetry={reload}
+        minWidth={820}
+        emptyLabel={emptyLabel}
+      />
 
       {showForm && (
         <ExpenseFormModal
@@ -216,7 +144,8 @@ export default function Expenses() {
           onClose={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
-            load();
+            toast.success(editingExpense ? 'Expense updated.' : 'Expense added.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />
@@ -234,43 +163,3 @@ export default function Expenses() {
     </PageShell>
   );
 }
-
-const cardStyle = {
-  background: 'var(--bg-panel)',
-  border: '1px solid var(--border-hairline-soft)',
-  borderRadius: 'var(--radius-lg)',
-  padding: '14px 16px',
-};
-const cardLabelStyle = {
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-  marginBottom: 6,
-};
-const thStyle = {
-  textAlign: 'left',
-  padding: '10px 16px',
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const tdStyle = {
-  padding: '14px 16px',
-  fontSize: 13.5,
-  color: 'var(--text-primary)',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const iconBtnStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 12,
-  cursor: 'pointer',
-};

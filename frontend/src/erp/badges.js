@@ -96,10 +96,13 @@ export const PAYROLL_STATUS_COLORS = {
 export function pillStyle(color) {
   return {
     display: 'inline-block',
-    fontSize: 11.5,
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
+    padding: '3px 9px',
+    borderRadius: 999,
+    background: `color-mix(in srgb, ${color} 14%, transparent)`,
+    fontSize: 12,
+    fontWeight: 600,
+    textTransform: 'capitalize',
+    whiteSpace: 'nowrap',
     color,
   };
 }

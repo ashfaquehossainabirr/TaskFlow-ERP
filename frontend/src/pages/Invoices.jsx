@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
 import InvoiceFormModal from '../components/InvoiceFormModal';
 import ConfirmModal from '../components/ConfirmModal';
-import Spinner from '../components/Spinner';
+import DataTable from '../components/DataTable';
 import SearchInput from '../components/SearchInput';
+import StatGrid from '../components/StatGrid';
 import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
 import { downloadFile } from '../utils/download';
 import { exactMoney } from '../utils/currency';
+import { formatDay } from '../utils/date';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_COLORS, pillStyle } from '../erp/badges';
 
 export default function Invoices() {
@@ -14,50 +19,34 @@ export default function Invoices() {
   const [clients, setClients] = useState([]);
   const [projects, setProjects] = useState([]);
   const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
-  const [downloadingId, setDownloadingId] = useState(null);
-  const [pdfError, setPdfError] = useState('');
+  const [busyId, setBusyId] = useState(null);
 
-  const handleDownloadPdf = async (inv) => {
-    setDownloadingId(inv._id);
-    setPdfError('');
-    try {
-      await downloadFile(`/invoices/${inv._id}/pdf`, `${inv.invoiceNumber}.pdf`);
-    } catch (err) {
-      setPdfError(err.response?.data?.message || 'Failed to download this invoice PDF.');
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (statusFilter) params.status = statusFilter;
-      const [invRes, clientsRes, projectsRes, statsRes] = await Promise.all([
-        api.get('/invoices', { params }),
+  const { loading, error, reload } = useLoader(
+    () =>
+      Promise.all([
+        api.get('/invoices', { params: statusFilter ? { status: statusFilter } : {} }),
         api.get('/clients'),
         api.get('/projects'),
         api.get('/invoices/stats'),
-      ]);
+      ]),
+    ([invRes, clientsRes, projectsRes, statsRes]) => {
       setInvoices(invRes.data);
       setClients(clientsRes.data);
       setProjects(projectsRes.data);
       setStats(statsRes.data);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [statusFilter]
+  );
 
-  useEffect(() => {
-    load();
-  }, [statusFilter]);
+  const openForm = (invoice = null) => {
+    setEditingInvoice(invoice);
+    setShowForm(true);
+  };
 
   const handleSubmit = async (form, id) => {
     if (id) {
@@ -67,113 +56,141 @@ export default function Invoices() {
     }
   };
 
+  const handleDownloadPdf = async (inv) => {
+    setBusyId(`pdf-${inv._id}`);
+    try {
+      await downloadFile(`/invoices/${inv._id}/pdf`, `${inv.invoiceNumber}.pdf`);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to download this invoice PDF.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const markPaid = async (inv) => {
-    await api.patch(`/invoices/${inv._id}/mark-paid`);
-    load();
+    setBusyId(`paid-${inv._id}`);
+    try {
+      await api.patch(`/invoices/${inv._id}/mark-paid`);
+      toast.success(`${inv.invoiceNumber} marked as paid.`);
+      reload();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to mark this invoice as paid.'));
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const performDelete = async () => {
     await api.delete(`/invoices/${confirmDelete._id}`);
-    setInvoices((list) => list.filter((i) => i._id !== confirmDelete._id));
+    toast.success(`${confirmDelete.invoiceNumber} was deleted.`);
     setConfirmDelete(null);
+    reload();
   };
-
-  const summaryCards = useMemo(
-    () => [
-      { label: 'Outstanding', value: stats?.outstanding ?? 0 },
-      { label: 'Paid this month', value: stats?.paidThisMonth ?? 0 },
-      { label: 'Overdue invoices', value: stats?.overdueCount ?? 0, isCount: true },
-      { label: 'Total invoices', value: stats?.totalInvoices ?? 0, isCount: true },
-    ],
-    [stats]
-  );
 
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return invoices;
-    return invoices.filter((inv) => {
-      const number = (inv.invoiceNumber || '').toLowerCase();
-      const clientName = (inv.client?.name || '').toLowerCase();
-      const clientCompany = (inv.client?.company || '').toLowerCase();
-      const projectName = (inv.project?.name || '').toLowerCase();
-      return number.includes(q) || clientName.includes(q) || clientCompany.includes(q) || projectName.includes(q);
-    });
+    return invoices.filter((inv) =>
+      [inv.invoiceNumber, inv.client?.name, inv.client?.company, inv.project?.name].some((text) =>
+        (text || '').toLowerCase().includes(q)
+      )
+    );
   }, [invoices, search]);
+
+  const columns = [
+    {
+      key: 'number',
+      label: 'Invoice #',
+      variant: 'title',
+      nowrap: true,
+      render: (inv) => <span className="dt-main mono">{inv.invoiceNumber}</span>,
+    },
+    {
+      key: 'client',
+      label: 'Client',
+      render: (inv) => (
+        <>
+          <div>{inv.client?.name || '—'}</div>
+          {inv.client?.company && <div className="dt-sub">{inv.client.company}</div>}
+        </>
+      ),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (inv) => {
+        // A sent invoice past its due date is overdue even if nobody changed its status.
+        const status = inv.isOverdue ? 'overdue' : inv.status;
+        return <span style={pillStyle(INVOICE_STATUS_COLORS[status])}>{INVOICE_STATUS_LABELS[status]}</span>;
+      },
+    },
+    { key: 'issued', label: 'Issue date', nowrap: true, render: (inv) => formatDay(inv.issueDate) },
+    { key: 'due', label: 'Due date', nowrap: true, render: (inv) => formatDay(inv.dueDate) },
+    { key: 'total', label: 'Total', mono: true, render: (inv) => exactMoney(inv.total) },
+    {
+      key: 'actions',
+      variant: 'actions',
+      render: (inv) => (
+        <div className="btn-row">
+          {inv.status !== 'paid' && inv.status !== 'cancelled' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-success"
+              onClick={() => markPaid(inv)}
+              disabled={busyId === `paid-${inv._id}`}
+            >
+              Mark paid
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => handleDownloadPdf(inv)}
+            disabled={busyId === `pdf-${inv._id}`}
+          >
+            {busyId === `pdf-${inv._id}` ? 'Preparing…' : 'PDF'}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => openForm(inv)}>
+            Edit
+          </button>
+          <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(inv)}>
+            Delete
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  let emptyLabel = 'No invoices yet.';
+  if (search.trim()) emptyLabel = `No invoices match "${search}".`;
+  else if (statusFilter) emptyLabel = `No ${INVOICE_STATUS_LABELS[statusFilter].toLowerCase()} invoices.`;
 
   return (
     <PageShell
       title="Invoices"
       subtitle="Bill clients and track what's outstanding."
       actions={
-        <button
-          onClick={() => {
-            setEditingInvoice(null);
-            setShowForm(true);
-          }}
-          style={{
-            background: 'var(--accent-cyan)',
-            color: 'var(--text-on-accent)',
-            border: 'none',
-            borderRadius: 8,
-            padding: '10px 18px',
-            fontSize: 13.5,
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
+        <button type="button" className="btn btn-primary" onClick={() => openForm()}>
           + New invoice
         </button>
       }
     >
-      {pdfError && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-            marginBottom: 16,
-          }}
-        >
-          {pdfError}
-        </div>
-      )}
+      <StatGrid
+        items={[
+          { label: 'Outstanding', value: exactMoney(stats?.outstanding) },
+          { label: 'Paid this month', value: exactMoney(stats?.paidThisMonth) },
+          { label: 'Overdue invoices', value: stats?.overdueCount ?? 0 },
+          { label: 'Total invoices', value: stats?.totalInvoices ?? 0 },
+        ]}
+      />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 22 }}>
-        {summaryCards.map((c) => (
-          <div
-            key={c.label}
-            style={{
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-hairline-soft)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '14px 16px',
-            }}
-          >
-            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
-              {c.label}
-            </div>
-            <div className="mono" style={{ fontSize: 22, fontWeight: 700 }}>
-              {c.isCount ? c.value : exactMoney(c.value)}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search by number, client, or project…" />
         <select
+          className="field"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-          }}
+          aria-label="Filter by status"
         >
           <option value="">All statuses</option>
           {Object.entries(INVOICE_STATUS_LABELS).map(([v, l]) => (
@@ -182,106 +199,23 @@ export default function Invoices() {
             </option>
           ))}
         </select>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search invoices by number, client, or project…" />
         {search && (
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <span className="toolbar-note">
             {filteredInvoices.length} of {invoices.length} match
           </span>
         )}
       </div>
 
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-hairline-soft)',
-          borderRadius: 'var(--radius-lg)',
-          overflow: 'hidden',
-          padding: 10,
-        }}
-      >
-        <div style={{ overflowX: 'auto', maxHeight: 560, overflowY: 'auto', paddingRight: 6 }}>
-          <table style={{ width: '100%', minWidth: 900, borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg-panel)' }}>
-              <tr>
-                {['Invoice #', 'Client', 'Status', 'Issue date', 'Due date', 'Total', ''].map((h) => (
-                  <th key={h} style={thStyle}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <Spinner label="Loading invoices…" />
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {!loading && invoices.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No invoices yet.
-                  </td>
-                </tr>
-              )}
-              {!loading && invoices.length > 0 && filteredInvoices.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No invoices match "{search}".
-                  </td>
-                </tr>
-              )}
-              {filteredInvoices.map((inv) => (
-                <tr key={inv._id}>
-                  <td style={tdStyle} className="mono">
-                    {inv.invoiceNumber}
-                  </td>
-                  <td style={tdStyle}>{inv.client?.name || '—'}</td>
-                  <td style={tdStyle}>
-                    <span style={pillStyle(INVOICE_STATUS_COLORS[inv.status])}>{INVOICE_STATUS_LABELS[inv.status]}</span>
-                  </td>
-                  <td style={tdStyle}>{new Date(inv.issueDate).toLocaleDateString()}</td>
-                  <td style={tdStyle}>{new Date(inv.dueDate).toLocaleDateString()}</td>
-                  <td style={tdStyle} className="mono">
-                    {exactMoney(inv.total)}
-                  </td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        onClick={() => handleDownloadPdf(inv)}
-                        disabled={downloadingId === inv._id}
-                        style={iconBtnStyle}
-                      >
-                        {downloadingId === inv._id ? 'Preparing…' : 'PDF'}
-                      </button>
-                      <button
-                        onClick={() => {
-                          setEditingInvoice(inv);
-                          setShowForm(true);
-                        }}
-                        style={iconBtnStyle}
-                      >
-                        Edit
-                      </button>
-                      {inv.status !== 'paid' && inv.status !== 'cancelled' && (
-                        <button onClick={() => markPaid(inv)} style={{ ...iconBtnStyle, color: 'var(--status-delivered)' }}>
-                          Mark paid
-                        </button>
-                      )}
-                      <button onClick={() => setConfirmDelete(inv)} style={{ ...iconBtnStyle, color: 'var(--status-cancelled)' }}>
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredInvoices}
+        loading={loading}
+        loadingLabel="Loading invoices…"
+        error={error}
+        onRetry={reload}
+        minWidth={940}
+        emptyLabel={emptyLabel}
+      />
 
       {showForm && (
         <InvoiceFormModal
@@ -291,7 +225,8 @@ export default function Invoices() {
           onClose={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
-            load();
+            toast.success(editingInvoice ? 'Invoice updated.' : 'Invoice created.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />
@@ -309,29 +244,3 @@ export default function Invoices() {
     </PageShell>
   );
 }
-
-const thStyle = {
-  textAlign: 'left',
-  padding: '10px 16px',
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const tdStyle = {
-  padding: '14px 16px',
-  fontSize: 13.5,
-  color: 'var(--text-primary)',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const iconBtnStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 12,
-  cursor: 'pointer',
-};

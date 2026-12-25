@@ -3,8 +3,13 @@ import api from '../api/axios';
 const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem('taskflow_user');
-    return stored ? JSON.parse(stored) : null;
+    // Without a token the stored profile is useless, and it may be damaged.
+    if (!localStorage.getItem('taskflow_token')) return null;
+    try {
+      return JSON.parse(localStorage.getItem('taskflow_user'));
+    } catch {
+      return null;
+    }
   });
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -19,7 +24,11 @@ export function AuthProvider({ children }) {
         setUser(res.data.user);
         localStorage.setItem('taskflow_user', JSON.stringify(res.data.user));
       })
-      .catch(() => {
+      .catch((err) => {
+        // Only a rejected login ends the session. A slow or unreachable server must
+        // not sign the user out.
+        const status = err.response?.status;
+        if (status !== 401 && status !== 403) return;
         localStorage.removeItem('taskflow_token');
         localStorage.removeItem('taskflow_user');
         setUser(null);

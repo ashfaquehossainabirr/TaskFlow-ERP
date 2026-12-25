@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ThemeToggle from '../components/ThemeToggle';
+import { getErrorMessage } from '../utils/errors';
 
 export default function Login() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
+  const { user, login } = useAuth();
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,17 +18,18 @@ export default function Login() {
     setLoading(true);
     try {
       await login(email, password);
-      const dest = location.state?.from?.pathname || '/';
-      navigate(dest, {
-        replace: true,
-      });
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to sign in. Check your credentials and try again.');
-    } finally {
+      setError(getErrorMessage(err, 'Unable to sign in. Check your credentials and try again.'));
       setLoading(false);
     }
   };
-  
+
+  // Covers a fresh sign-in as well as opening /login while already signed in.
+  if (user) {
+    const from = location.state?.from;
+    return <Navigate to={from ? `${from.pathname}${from.search || ''}` : '/'} replace />;
+  }
+
   return (
     <div className="login-wrapper">
       <div className="login-left">
@@ -200,6 +201,7 @@ export default function Login() {
       </div>
 
       <div
+        className="login-right"
         style={{
           display: 'flex',
           flexDirection: 'column',

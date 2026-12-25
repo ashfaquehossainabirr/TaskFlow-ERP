@@ -77,6 +77,7 @@ export default function EmployeeSearchSelect({
       e.preventDefault();
       if (filtered[highlighted]) selectEmployee(filtered[highlighted]);
     } else if (e.key === 'Escape') {
+      e.preventDefault(); // keeps the dialog around this field open
       setIsOpen(false);
       setQuery(selected ? displayName(selected) : '');
     }

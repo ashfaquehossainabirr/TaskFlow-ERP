@@ -119,6 +119,8 @@ export default function DatePicker({
     };
     const onKey = (e) => {
       if (e.key === 'Escape') {
+        // Close only the calendar, not the dialog it was opened from.
+        e.preventDefault();
         e.stopPropagation();
         close(true);
       }

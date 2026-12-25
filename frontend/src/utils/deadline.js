@@ -1,11 +1,5 @@
-export function daysRemaining(deadline) {
-  const now = new Date();
-  const due = new Date(deadline);
-  const msPerDay = 24 * 60 * 60 * 1000;
-  const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfDue = new Date(due.getFullYear(), due.getMonth(), due.getDate());
-  return Math.round((startOfDue - startOfNow) / msPerDay);
-}
+import { daysFromToday as daysRemaining } from './date';
+
 export function formatDaysRemaining(deadline) {
   const days = daysRemaining(deadline);
   if (days < 0) return `${Math.abs(days)}d overdue`;

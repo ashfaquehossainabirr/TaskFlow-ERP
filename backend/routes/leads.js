@@ -3,6 +3,7 @@ const Lead = require('../models/Lead');
 const Client = require('../models/Client');
 const { protect, authorize } = require('../middleware/auth');
 const { escapeRegex } = require('../utils/escapeRegex');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 router.use(protect);
@@ -23,7 +24,7 @@ router.get('/', async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(leads);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch leads', error: err.message });
+    sendError(res, err, 'Failed to fetch leads');
   }
 });
 
@@ -41,7 +42,7 @@ router.get('/stats', async (req, res) => {
     );
     res.json({ byStatus, openPipelineValue });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch lead stats', error: err.message });
+    sendError(res, err, 'Failed to fetch lead stats');
   }
 });
 
@@ -53,7 +54,7 @@ router.get('/:id', async (req, res) => {
     if (!lead) return res.status(404).json({ message: 'Lead not found' });
     res.json(lead);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch lead', error: err.message });
+    sendError(res, err, 'Failed to fetch lead');
   }
 });
 
@@ -79,7 +80,7 @@ router.post('/', async (req, res) => {
     ]);
     res.status(201).json(populated);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to create lead', error: err.message });
+    sendError(res, err, 'Failed to create lead');
   }
 });
 
@@ -104,7 +105,7 @@ router.put('/:id', async (req, res) => {
     ]);
     res.json(populated);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update lead', error: err.message });
+    sendError(res, err, 'Failed to update lead');
   }
 });
 
@@ -133,7 +134,7 @@ router.post('/:id/convert', async (req, res) => {
     await lead.save();
     res.status(201).json(client);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to convert lead', error: err.message });
+    sendError(res, err, 'Failed to convert lead');
   }
 });
 
@@ -143,7 +144,7 @@ router.delete('/:id', async (req, res) => {
     if (!lead) return res.status(404).json({ message: 'Lead not found' });
     res.json({ message: 'Lead deleted successfully' });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to delete lead', error: err.message });
+    sendError(res, err, 'Failed to delete lead');
   }
 });
 

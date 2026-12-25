@@ -12,5 +12,6 @@ export async function downloadFile(url, filename) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.URL.revokeObjectURL(blobUrl);
+  // Give the browser a moment to start reading the file before releasing it.
+  setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
 }

@@ -5,14 +5,8 @@ import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanne
 import { INVOICE_STATUS_LABELS } from '../erp/badges';
 import { exactMoney } from '../utils/currency';
 import DatePicker from './DatePicker';
+import { toDayKey, todayKey } from '../utils/date';
 
-const toDateInputValue = (d) => {
-  if (!d) return '';
-  const date = new Date(d);
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60000);
-  return local.toISOString().slice(0, 10);
-};
 
 const emptyItem = () => ({ description: '', quantity: 1, rate: 0 });
 
@@ -23,8 +17,8 @@ export default function InvoiceFormModal({ invoice, clients, projects, onClose, 
     client: invoice?.client?._id || invoice?.client || '',
     project: invoice?.project?._id || invoice?.project || '',
     status: invoice?.status || 'draft',
-    issueDate: toDateInputValue(invoice?.issueDate) || toDateInputValue(new Date()),
-    dueDate: toDateInputValue(invoice?.dueDate) || '',
+    issueDate: toDayKey(invoice?.issueDate) || todayKey(),
+    dueDate: toDayKey(invoice?.dueDate) || '',
     taxPercent: invoice?.taxPercent ?? 0,
     discount: invoice?.discount ?? 0,
     notes: invoice?.notes || '',

@@ -1,6 +1,7 @@
 const express = require('express');
 const Notice = require('../models/Notice');
 const { protect, authorize } = require('../middleware/auth');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 router.get('/', async (req, res) => {
@@ -11,10 +12,7 @@ router.get('/', async (req, res) => {
     });
     res.json(notices);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch notices',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch notices');
   }
 });
 router.post('/', authorize('admin', 'manager'), async (req, res) => {
@@ -35,10 +33,7 @@ router.post('/', authorize('admin', 'manager'), async (req, res) => {
     const populated = await notice.populate('createdBy', 'name role');
     res.status(201).json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to post notice',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to post notice');
   }
 });
 router.delete('/:id', authorize('admin', 'manager'), async (req, res) => {
@@ -58,10 +53,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res) => {
       message: 'Notice deleted successfully',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete notice',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete notice');
   }
 });
 module.exports = router;

@@ -1,6 +1,8 @@
 const express = require('express');
 const Expense = require('../models/Expense');
 const { protect, authorize } = require('../middleware/auth');
+const { currentMonthKey, monthRange } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 router.use(protect);
@@ -18,15 +20,13 @@ router.get('/', async (req, res) => {
     const expenses = await Expense.find(filter).populate('addedBy', 'name').sort({ date: -1 });
     res.json(expenses);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch expenses', error: err.message });
+    sendError(res, err, 'Failed to fetch expenses');
   }
 });
 
 router.get('/stats', async (req, res) => {
   try {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const { start: monthStart, end: monthEnd } = monthRange(currentMonthKey());
     const [thisMonth, byCategory] = await Promise.all([
       Expense.aggregate([
         { $match: { date: { $gte: monthStart, $lt: monthEnd } } },
@@ -39,7 +39,7 @@ router.get('/stats', async (req, res) => {
       byCategory,
     });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch expense stats', error: err.message });
+    sendError(res, err, 'Failed to fetch expense stats');
   }
 });
 
@@ -61,7 +61,7 @@ router.post('/', async (req, res) => {
     });
     res.status(201).json(await expense.populate('addedBy', 'name'));
   } catch (err) {
-    res.status(500).json({ message: 'Failed to create expense', error: err.message });
+    sendError(res, err, 'Failed to create expense');
   }
 });
 
@@ -81,7 +81,7 @@ router.put('/:id', async (req, res) => {
     await expense.save();
     res.json(await expense.populate('addedBy', 'name'));
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update expense', error: err.message });
+    sendError(res, err, 'Failed to update expense');
   }
 });
 
@@ -91,7 +91,7 @@ router.delete('/:id', async (req, res) => {
     if (!expense) return res.status(404).json({ message: 'Expense not found' });
     res.json({ message: 'Expense deleted successfully' });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to delete expense', error: err.message });
+    sendError(res, err, 'Failed to delete expense');
   }
 });
 

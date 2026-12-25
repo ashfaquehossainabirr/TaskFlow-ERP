@@ -2,10 +2,13 @@ const express = require('express');
 const Task = require('../models/Task');
 const User = require('../models/User');
 const Activity = require('../models/Activity');
+const TimeEntry = require('../models/TimeEntry');
 const { protect, authorize } = require('../middleware/auth');
 const { runDeadlineReminderJob } = require('../jobs/deadlineReminderJob');
 const { getTeamMemberIds, isTeamMember } = require('../utils/teamAccess');
 const { escapeRegex } = require('../utils/escapeRegex');
+const { addDays, today } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 const STATUS_LABELS = {
@@ -81,10 +84,7 @@ router.get('/', async (req, res) => {
       });
     res.json(tasks);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch tasks',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch tasks');
   }
 });
 router.get('/stats', async (req, res) => {
@@ -114,10 +114,7 @@ router.get('/stats', async (req, res) => {
     result.total = Object.values(result).reduce((a, b) => a + b, 0);
     res.json(result);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch stats',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch stats');
   }
 });
 router.post('/reminders/send-now', authorize('admin'), async (req, res) => {
@@ -128,10 +125,7 @@ router.post('/reminders/send-now', authorize('admin'), async (req, res) => {
       results,
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to run reminder job',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to run reminder job');
   }
 });
 router.get('/stats/by-employee', authorize('admin', 'manager'), async (req, res) => {
@@ -231,19 +225,14 @@ router.get('/stats/by-employee', authorize('admin', 'manager'), async (req, res)
     });
     res.json(result);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch employee stats',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch employee stats');
   }
 });
 router.get('/deadlines/upcoming', async (req, res) => {
   try {
     const filter = await scopeToUser(req);
-    const now = new Date();
-    const threeDaysOut = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
     filter.deadline = {
-      $lte: threeDaysOut,
+      $lte: addDays(today(), 3),
     };
     filter.status = {
       $nin: ['delivered', 'cancelled'],
@@ -256,10 +245,7 @@ router.get('/deadlines/upcoming', async (req, res) => {
       });
     res.json(tasks);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch upcoming deadlines',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch upcoming deadlines');
   }
 });
 router.get('/:id', async (req, res) => {
@@ -280,10 +266,7 @@ router.get('/:id', async (req, res) => {
     }
     res.json(task);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch task',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch task');
   }
 });
 router.get('/:id/activity', async (req, res) => {
@@ -307,16 +290,13 @@ router.get('/:id/activity', async (req, res) => {
       });
     res.json(activity);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch activity',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch activity');
   }
 });
 router.post('/:id/comments', async (req, res) => {
   try {
     const { text } = req.body;
-    if (!text || !text.trim()) {
+    if (typeof text !== 'string' || !text.trim()) {
       return res.status(400).json({
         message: 'Comment text is required',
       });
@@ -340,10 +320,7 @@ router.post('/:id/comments', async (req, res) => {
     const populated = await comment.populate('user', 'name role');
     res.status(201).json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to add comment',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to add comment');
   }
 });
 router.delete('/:id/comments/:commentId', async (req, res) => {
@@ -367,10 +344,7 @@ router.delete('/:id/comments/:commentId', async (req, res) => {
       message: 'Comment deleted successfully',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete comment',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete comment');
   }
 });
 router.post('/', authorize('admin', 'manager'), async (req, res) => {
@@ -418,10 +392,7 @@ router.post('/', authorize('admin', 'manager'), async (req, res) => {
     ]);
     res.status(201).json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to create task',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to create task');
   }
 });
 router.put('/:id', authorize('admin', 'manager'), async (req, res) => {
@@ -514,10 +485,7 @@ router.put('/:id', authorize('admin', 'manager'), async (req, res) => {
     ]);
     res.json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to update task',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to update task');
   }
 });
 router.patch('/:id/status', async (req, res) => {
@@ -538,18 +506,22 @@ router.patch('/:id/status', async (req, res) => {
         message: 'You can only update tasks assigned to you or your team',
       });
     }
-    task.status = status;
-    task.statusHistory.push({
-      status,
-      changedBy: req.user._id,
-    });
-    await task.save();
-    await logActivity(
-      task._id,
-      req.user._id,
-      'status_changed',
-      `changed status to ${STATUS_LABELS[status] || status}`
-    );
+    // Re-selecting the current status must not add history: the KPI board uses the
+    // latest "delivered" entry as the delivery date.
+    if (status !== task.status) {
+      task.status = status;
+      task.statusHistory.push({
+        status,
+        changedBy: req.user._id,
+      });
+      await task.save();
+      await logActivity(
+        task._id,
+        req.user._id,
+        'status_changed',
+        `changed status to ${STATUS_LABELS[status] || status}`
+      );
+    }
     const populated = await task.populate([
       {
         path: 'assignedTo',
@@ -562,10 +534,7 @@ router.patch('/:id/status', async (req, res) => {
     ]);
     res.json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to update task status',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to update task status');
   }
 });
 router.delete('/:id', authorize('admin', 'manager'), async (req, res) => {
@@ -582,17 +551,15 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res) => {
       });
     }
     await task.deleteOne();
-    await Activity.deleteMany({
-      task: req.params.id,
-    });
+    await Promise.all([
+      Activity.deleteMany({ task: task._id }),
+      TimeEntry.deleteMany({ task: task._id }),
+    ]);
     res.json({
       message: 'Task deleted successfully',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete task',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete task');
   }
 });
 module.exports = router;

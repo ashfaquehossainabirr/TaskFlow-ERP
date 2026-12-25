@@ -1,10 +1,10 @@
 const Task = require('../models/Task');
+const { addDays, today } = require('../utils/dates');
 const { sendMail } = require('../utils/mailer');
 const { buildReminderEmail } = require('../utils/deadlineReminderEmail');
 const THRESHOLD_DAYS = Number(process.env.REMINDER_DAYS_THRESHOLD || 3);
 async function runDeadlineReminderJob() {
-  const now = new Date();
-  const thresholdDate = new Date(now.getTime() + THRESHOLD_DAYS * 24 * 60 * 60 * 1000);
+  const thresholdDate = addDays(today(), THRESHOLD_DAYS);
   const tasks = await Task.find({
     deadline: {
       $lte: thresholdDate,
@@ -14,6 +14,7 @@ async function runDeadlineReminderJob() {
     },
   })
     .populate('assignedTo', 'name email isActive')
+    .populate('project', 'name')
     .sort({
       deadline: 1,
     });

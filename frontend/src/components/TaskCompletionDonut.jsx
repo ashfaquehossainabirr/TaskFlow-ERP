@@ -5,12 +5,14 @@ import { formatCount, exactCount } from '../utils/formatCount';
 export default function TaskCompletionDonut({ stats, loading }) {
   const total = stats?.total ?? 0;
   const completed = stats?.delivered ?? 0;
-  const pending = Math.max(0, total - completed);
+  const cancelled = stats?.cancelled ?? 0;
+  const pending = Math.max(0, total - completed - cancelled);
   const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   const segments = [
     { label: 'Pending', value: pending, color: 'var(--status-progress)' },
     { label: 'Completed', value: completed, color: 'var(--status-delivered)' },
+    ...(cancelled > 0 ? [{ label: 'Cancelled', value: cancelled, color: 'var(--status-cancelled)' }] : []),
   ];
 
   return (

@@ -4,6 +4,7 @@ const Task = require('../models/Task');
 const Activity = require('../models/Activity');
 const { protect } = require('../middleware/auth');
 const { isTeamMember } = require('../utils/teamAccess');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 const canAccessTask = async (req, task) => {
@@ -35,10 +36,7 @@ router.get('/active', async (req, res) => {
     }).populate(taskPopulate);
     res.json(entry);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch active timer',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch active timer');
   }
 });
 router.get('/', async (req, res) => {
@@ -67,10 +65,7 @@ router.get('/', async (req, res) => {
     });
     res.json(entries);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch time entries',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch time entries');
   }
 });
 router.post('/start', async (req, res) => {
@@ -108,10 +103,7 @@ router.post('/start', async (req, res) => {
     const populated = await entry.populate(taskPopulate);
     res.status(201).json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to start timer',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to start timer');
   }
 });
 router.patch('/:id/stop', async (req, res) => {
@@ -148,10 +140,7 @@ router.patch('/:id/stop', async (req, res) => {
     const populated = await entry.populate(taskPopulate);
     res.json(populated);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to stop timer',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to stop timer');
   }
 });
 router.delete('/:id', async (req, res) => {
@@ -171,10 +160,7 @@ router.delete('/:id', async (req, res) => {
       message: 'Time entry deleted',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete time entry',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete time entry');
   }
 });
 router.get('/summary/by-employee', async (req, res) => {
@@ -203,10 +189,7 @@ router.get('/summary/by-employee', async (req, res) => {
     ]);
     res.json(agg);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch time summary',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch time summary');
   }
 });
 module.exports = router;

@@ -5,6 +5,8 @@ import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { canManageTasks } from '../utils/roles';
 import Spinner from './Spinner';
+import { formatDateTime } from '../utils/date';
+import { toast } from '../utils/toast';
 
 const PRIORITY_STYLES = {
   normal: {
@@ -57,24 +59,16 @@ export default function NoticeBoard() {
     await api.post('/notices', form);
   };
 
-  const handleDelete = (notice) => setConfirmDeleteNotice(notice);
-
   const performDelete = async () => {
-    const notice = confirmDeleteNotice;
-    const prev = notices;
-    setNotices((list) => list.filter((n) => n._id !== notice._id));
-    try {
-      await api.delete(`/notices/${notice._id}`);
-    } catch (err) {
-      setNotices(prev);
-      alert(err.response?.data?.message || 'Failed to delete notice.');
-    } finally {
-      setConfirmDeleteNotice(null);
-    }
+    const { _id } = confirmDeleteNotice;
+    await api.delete(`/notices/${_id}`);
+    setNotices((list) => list.filter((n) => n._id !== _id));
+    setConfirmDeleteNotice(null);
+    toast.success('Notice deleted.');
   };
 
   const canDelete = (notice) => user.role === 'admin' || String(notice.createdBy?._id) === String(user._id);
-  
+
   return (
     <div
       style={{
@@ -86,29 +80,11 @@ export default function NoticeBoard() {
       }}
     >
       <div className="notice-board-header">
-        <h2
-          style={{
-            fontFamily: 'var(--font-display)',
-            fontSize: 16,
-            fontWeight: 700,
-            margin: 0,
-          }}
-        >
+        <h2 className="section-title" style={{ margin: 0 }}>
           Notice Board
         </h2>
         {canPost && (
-          <button
-            onClick={() => setShowForm(true)}
-            style={{
-              background: 'var(--accent-cyan)',
-              color: 'var(--text-on-accent)',
-              border: 'none',
-              borderRadius: 8,
-              padding: '7px 14px',
-              fontSize: 12.5,
-              fontWeight: 700,
-            }}
-          >
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
             + New notice
           </button>
         )}
@@ -121,17 +97,7 @@ export default function NoticeBoard() {
       )}
 
       {error && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-            marginTop: 12,
-          }}
-        >
+        <div className="alert alert-error" role="alert">
           {error}
         </div>
       )}
@@ -211,7 +177,7 @@ export default function NoticeBoard() {
                   </div>
                   {canDelete(n) && (
                     <button
-                      onClick={() => handleDelete(n)}
+                      onClick={() => setConfirmDeleteNotice(n)}
                       style={{
                         background: 'transparent',
                         border: 'none',
@@ -246,7 +212,7 @@ export default function NoticeBoard() {
                 >
                   {n.createdBy?.name || 'Someone'}
                   {n.createdBy?.role ? ` · ${n.createdBy.role}` : ''} ·{' '}
-                  <span className="mono">{new Date(n.createdAt).toLocaleString()}</span>
+                  <span className="mono">{formatDateTime(n.createdAt)}</span>
                 </div>
               </div>
             );

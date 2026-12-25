@@ -1,5 +1,7 @@
 import { useTimer } from '../context/TimerContext';
 import { formatStopwatch } from '../utils/time';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 
 export default function ActiveTimerBar() {
   const { activeEntry, elapsedSeconds, stopTimer } = useTimer();
@@ -10,7 +12,7 @@ export default function ActiveTimerBar() {
     try {
       await stopTimer();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to stop timer');
+      toast.error(getErrorMessage(err, 'Failed to stop the timer.'));
     }
   };
 

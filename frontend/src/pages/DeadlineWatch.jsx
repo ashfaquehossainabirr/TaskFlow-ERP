@@ -1,103 +1,63 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import PageShell from '../components/PageShell';
 import TaskTable from '../components/TaskTable';
 import TaskDetailModal from '../components/TaskDetailModal';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
+import { getErrorMessage } from '../utils/errors';
 import { canManageTasks } from '../utils/roles';
-import Spinner from '../components/Spinner';
+import { toast } from '../utils/toast';
 
 export default function DeadlineWatch() {
   const { user } = useAuth();
-  const isAdmin = canManageTasks(user.role);
+  const isManager = canManageTasks(user.role);
   const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [detailTaskId, setDetailTaskId] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const res = await api.get('/tasks/deadlines/upcoming');
-      setTasks(res.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
+  const { loading, error, reload } = useLoader(
+    () => api.get('/tasks/deadlines/upcoming'),
+    (res) => setTasks(res.data),
+    []
+  );
 
   const handleStatusChange = async (task, status) => {
-    const prev = tasks;
-    setTasks((ts) =>
-      ts.map((t) =>
-        t._id === task._id
-          ? {
-              ...t,
-              status,
-            }
-          : t
-      )
-    );
-
+    const setStatus = (value) =>
+      setTasks((list) => list.map((t) => (t._id === task._id ? { ...t, status: value } : t)));
+    setStatus(status);
     try {
-      await api.patch(`/tasks/${task._id}/status`, {
-        status,
-      });
+      await api.patch(`/tasks/${task._id}/status`, { status });
       if (status === 'delivered' || status === 'cancelled') {
-        setTasks((ts) => ts.filter((t) => t._id !== task._id));
+        setTasks((list) => list.filter((t) => t._id !== task._id));
+        toast.success(`"${task.title}" is off the watch list.`);
       }
     } catch (err) {
-      setTasks(prev);
-      alert(err.response?.data?.message || 'Failed to update status');
+      setStatus(task.status);
+      toast.error(getErrorMessage(err, 'Failed to update status'));
     }
   };
-  
+
+  const scope = isManager ? 'across the team' : 'assigned to you';
+
   return (
     <PageShell title="Deadline Watch" subtitle="Every open task due in 3 days or less, soonest first.">
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          padding: '12px 16px',
-          background: 'rgba(240, 168, 63, 0.08)',
-          border: '1px solid rgba(240, 168, 63, 0.25)',
-          borderRadius: 10,
-          marginBottom: 22,
-          fontSize: 13.5,
-          color: 'var(--text-warning)',
-        }}
-      >
-        <span
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: '50%',
-            background: 'var(--text-warning)',
-            flexShrink: 0,
-          }}
-        />
-        {loading
-          ? 'Checking deadlines…'
-          : `${tasks.length} task${tasks.length === 1 ? '' : 's'} ${isAdmin ? 'across the team' : 'assigned to you'} need attention.`}
-      </div>
-
-      {loading ? (
-        <div style={{ padding: '48px 0' }}>
-          <Spinner label="Loading tasks…" />
+      {!loading && !error && tasks.length > 0 && (
+        <div className="alert alert-warning">
+          {tasks.length === 1 ? `1 task ${scope} needs attention.` : `${tasks.length} tasks ${scope} need attention.`}
         </div>
-      ) : (
-        <TaskTable
-          tasks={tasks}
-          isAdmin={isAdmin}
-          showActions={false}
-          onStatusChange={handleStatusChange}
-          onRowClick={(task) => setDetailTaskId(task._id)}
-          emptyLabel="Nothing due within 3 days. You're clear."
-        />
       )}
+
+      <TaskTable
+        tasks={tasks}
+        isAdmin={isManager}
+        showActions={false}
+        loading={loading}
+        error={error}
+        onRetry={reload}
+        onStatusChange={handleStatusChange}
+        onRowClick={(task) => setDetailTaskId(task._id)}
+        emptyLabel="Nothing due within 3 days. You're clear."
+      />
 
       {detailTaskId && <TaskDetailModal taskId={detailTaskId} onClose={() => setDetailTaskId(null)} />}
     </PageShell>

@@ -2,17 +2,18 @@ const express = require('express');
 const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const { protect } = require('../middleware/auth');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({
         message: 'Email and password are required',
       });
     }
     const user = await User.findOne({
-      email: email.toLowerCase(),
+      email: email.trim().toLowerCase(),
     }).select('+password');
     if (!user) {
       return res.status(401).json({
@@ -36,10 +37,7 @@ router.post('/login', async (req, res) => {
       user: user.toSafeObject(),
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Server error during login',
-      error: err.message,
-    });
+    sendError(res, err, 'Server error during login');
   }
 });
 router.get('/me', protect, async (req, res) => {
@@ -81,7 +79,7 @@ router.put('/profile', protect, async (req, res) => {
     if (err.code === 11000) {
       return res.status(400).json({ message: 'A user with this email already exists' });
     }
-    res.status(500).json({ message: 'Failed to update profile', error: err.message });
+    sendError(res, err, 'Failed to update profile');
   }
 });
 
@@ -89,10 +87,10 @@ router.put('/profile', protect, async (req, res) => {
 router.put('/password', protect, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
       return res.status(400).json({ message: 'Current and new password are required' });
     }
-    if (String(newPassword).length < 6) {
+    if (newPassword.length < 6) {
       return res.status(400).json({ message: 'New password must be at least 6 characters' });
     }
     const user = await User.findById(req.user._id).select('+password');
@@ -110,7 +108,7 @@ router.put('/password', protect, async (req, res) => {
     await user.save();
     res.json({ message: 'Password updated successfully' });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update password', error: err.message });
+    sendError(res, err, 'Failed to update password');
   }
 });
 

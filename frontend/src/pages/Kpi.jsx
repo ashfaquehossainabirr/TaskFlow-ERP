@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
 import KpiCard from '../components/KpiCard';
 import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { canManageTasks } from '../utils/roles';
-import { exactMoney, exactBDT } from '../utils/currency';
+import { exactBDT } from '../utils/currency';
 import api from '../api/axios';
-import useDebounce from '../hooks/useDebounce';
+import useLoader from '../hooks/useLoader';
+import SearchInput from '../components/SearchInput';
+import { formatTimestamp } from '../utils/date';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 
 function currentQuarter() {
   const now = new Date();
@@ -22,45 +26,37 @@ export default function Kpi() {
   const [rows, setRows] = useState([]);
   const [myKpi, setMyKpi] = useState(null);
   const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 400);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    setError('');
-    if (isManager) {
-      api
-        .get('/kpi/summary', { params: { year, quarter } })
-        .then((res) => setRows(res.data.rows))
-        .catch((err) => setError(err.response?.data?.message || 'Failed to load KPI summary.'))
-        .finally(() => setLoading(false));
-    } else {
-      Promise.all([
-        api.get('/kpi/my', { params: { year, quarter } }),
-        api.get('/kpi/my/history'),
-      ])
-        .then(([myRes, historyRes]) => {
-          setMyKpi(myRes.data.kpi);
-          setHistory(historyRes.data);
-        })
-        .catch((err) => setError(err.response?.data?.message || 'Failed to load your KPI.'))
-        .finally(() => setLoading(false));
-    }
-  }, [isManager, year, quarter]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { loading, error, reload } = useLoader(
+    () =>
+      isManager
+        ? api.get('/kpi/summary', { params: { year, quarter } })
+        : Promise.all([api.get('/kpi/my', { params: { year, quarter } }), api.get('/kpi/my/history')]),
+    (result) => {
+      if (isManager) {
+        setRows(result.data.rows);
+      } else {
+        const [myRes, historyRes] = result;
+        setMyKpi(myRes.data.kpi);
+        setHistory(historyRes.data);
+      }
+    },
+    [isManager, year, quarter]
+  );
 
   const handleMark = async (employeeId, status) => {
-    await api.post(`/kpi/${employeeId}/${year}/${quarter}/mark`, { status });
-    load();
+    try {
+      await api.post(`/kpi/${employeeId}/${year}/${quarter}/mark`, { status });
+      toast.success(`Bonus marked as ${status}.`);
+      reload();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to update the bonus status.'));
+    }
   };
 
   const filteredRows = useMemo(() => {
-    const term = debouncedSearch.trim().toLowerCase();
+    const term = search.trim().toLowerCase();
     if (!term) return rows;
     return rows.filter((r) => {
       return (
@@ -69,7 +65,7 @@ export default function Kpi() {
         r.department?.toLowerCase().includes(term)
       );
     });
-  }, [rows, debouncedSearch]);
+  }, [rows, search]);
 
   const totals = useMemo(() => {
     return rows.reduce(
@@ -95,7 +91,11 @@ export default function Kpi() {
       }
       actions={
         <div className="kpi-period-picker">
-          <select value={year} onChange={(e) => setPeriod({ year: Number(e.target.value), quarter })}>
+          <select
+            aria-label="Year"
+            value={year}
+            onChange={(e) => setPeriod({ year: Number(e.target.value), quarter })}
+          >
             {years.map((y) => (
               <option key={y} value={y}>
                 {y}
@@ -108,6 +108,7 @@ export default function Kpi() {
                 key={q}
                 type="button"
                 className={`kpi-quarter-btn${q === quarter ? ' kpi-quarter-btn-active' : ''}`}
+                aria-pressed={q === quarter}
                 onClick={() => setPeriod({ year, quarter: q })}
               >
                 Q{q}
@@ -124,17 +125,11 @@ export default function Kpi() {
       )}
 
       {!loading && error && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-          }}
-        >
+        <div className="alert alert-error" role="alert">
           {error}
+          <button type="button" className="btn btn-sm" onClick={reload}>
+            Try again
+          </button>
         </div>
       )}
 
@@ -166,21 +161,11 @@ export default function Kpi() {
           </div>
 
           {rows.length > 0 && (
-            <div style={{ marginBottom: 16 }}>
-              <input
-                type="text"
+            <div className="toolbar">
+              <SearchInput
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={setSearch}
                 placeholder="Search by name, email, or department…"
-                style={{
-                  background: 'var(--bg-inset)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: 8,
-                  padding: '9px 12px',
-                  fontSize: 13.5,
-                  color: 'var(--text-primary)',
-                  minWidth: 260,
-                }}
               />
             </div>
           )}
@@ -206,7 +191,9 @@ export default function Kpi() {
       {!loading && !error && !isManager && (
         <>
           {!myKpi ? (
-            <div className="kpi-empty">No KPI target has been set for your account yet. Contact your admin.</div>
+            <div className="kpi-empty">
+              No KPI target has been set for your account yet. Contact your admin.
+            </div>
           ) : (
             <div className="kpi-my-wrap">
               <KpiCard kpi={myKpi} isAdmin={false} />
@@ -224,7 +211,11 @@ export default function Kpi() {
                     </span>
                     <span className="kpi-history-amount mono">{exactBDT(h.bonusAmount || 0)}</span>
                     <span className={`kpi-history-status kpi-history-status-${h.status}`}>
-                      {h.status === 'paid' ? `Paid ${h.paidOn ? new Date(h.paidOn).toLocaleDateString() : ''}` : 'Approved'}
+                      {h.status === 'paid'
+                        ? h.paidOn
+                          ? `Paid ${formatTimestamp(h.paidOn)}`
+                          : 'Paid'
+                        : 'Approved'}
                     </span>
                   </div>
                 ))}
@@ -256,6 +247,8 @@ export default function Kpi() {
           padding: 2px;
         }
         .kpi-quarter-btn {
+          border: none;
+          min-height: 32px;
           font-size: 12.5px;
           font-weight: 700;
           padding: 6px 12px;
@@ -269,7 +262,7 @@ export default function Kpi() {
         }
         .kpi-totals-strip {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+          grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
           gap: 12px;
           background: var(--bg-panel);
           border: 1px solid var(--border-hairline-soft);

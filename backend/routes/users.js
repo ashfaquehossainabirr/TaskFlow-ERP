@@ -9,6 +9,7 @@ const {
   canChangeAdminRole,
   canDeleteUser,
 } = require('../utils/userPermissions');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 router.get('/', async (req, res) => {
@@ -39,10 +40,7 @@ router.get('/', async (req, res) => {
     });
     res.json(users.map((u) => u.toSafeObject()));
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch users',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch users');
   }
 });
 router.post('/', authorize('admin'), async (req, res) => {
@@ -67,7 +65,7 @@ router.post('/', authorize('admin'), async (req, res) => {
       });
     }
     const existing = await User.findOne({
-      email: email.toLowerCase(),
+      email: String(email).trim().toLowerCase(),
     });
     if (existing) {
       return res.status(409).json({
@@ -82,7 +80,7 @@ router.post('/', authorize('admin'), async (req, res) => {
     }
     const user = await User.create({
       name,
-      email: email.toLowerCase(),
+      email: String(email).trim().toLowerCase(),
       password,
       role: resolvedRole,
       department: department || '',
@@ -101,10 +99,7 @@ router.post('/', authorize('admin'), async (req, res) => {
     });
     res.status(201).json(user.toSafeObject());
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to create user',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to create user');
   }
 });
 router.put('/:id', authorize('admin'), async (req, res) => {
@@ -140,26 +135,44 @@ router.put('/:id', authorize('admin'), async (req, res) => {
         message: 'Only the main admin can change a user into or out of the admin role',
       });
     }
+    const nextRole = ['admin', 'manager', 'employee'].includes(role) ? role : user.role;
+    if (isActive === false && user.isActive) {
+      if (String(user._id) === String(req.user._id)) {
+        return res.status(400).json({ message: 'You cannot deactivate your own account' });
+      }
+      if (user.isMainAdmin) {
+        return res.status(400).json({ message: 'The main admin account cannot be deactivated' });
+      }
+      if (user.role === 'admin' && !req.user.isMainAdmin) {
+        return res.status(403).json({ message: 'Only the main admin can deactivate another admin' });
+      }
+    }
+    if (user.role === 'manager' && nextRole !== 'manager') {
+      const reportCount = await User.countDocuments({ manager: user._id });
+      if (reportCount > 0) {
+        return res.status(409).json({
+          message: `This manager has ${reportCount} employee(s) reporting to them. Reassign those employees first.`,
+        });
+      }
+    }
+    if (email !== undefined) {
+      const taken = await User.exists({ email: String(email).trim().toLowerCase(), _id: { $ne: user._id } });
+      if (taken) return res.status(409).json({ message: 'A user with this email already exists' });
+    }
+    let previousMainAdminId = null;
     if (isMainAdmin === true) {
       if (!req.user.isMainAdmin) {
         return res.status(403).json({
           message: 'Only the main admin can transfer main admin status',
         });
       }
-      if (user.role !== 'admin' && role !== 'admin') {
+      if (nextRole !== 'admin') {
         return res.status(400).json({
           message: 'Main admin status can only be granted to an admin',
         });
       }
       if (String(user._id) !== String(req.user._id)) {
-        await User.updateOne(
-          {
-            _id: req.user._id,
-          },
-          {
-            isMainAdmin: false,
-          }
-        );
+        previousMainAdminId = req.user._id;
       }
       user.isMainAdmin = true;
     }
@@ -169,7 +182,7 @@ router.put('/:id', authorize('admin'), async (req, res) => {
       });
     }
     if (name !== undefined) user.name = name;
-    if (email !== undefined) user.email = email.toLowerCase();
+    if (email !== undefined) user.email = String(email).trim().toLowerCase();
     if (role !== undefined && ['admin', 'manager', 'employee'].includes(role)) user.role = role;
     if (department !== undefined) user.department = department;
     if (minimumTarget !== undefined) user.minimumTarget = minimumTarget === '' ? null : minimumTarget;
@@ -187,12 +200,11 @@ router.put('/:id', authorize('admin'), async (req, res) => {
       user.minimumTarget = null;
     }
     await user.save();
+    // Hand over main admin only after the new one has been saved successfully.
+    if (previousMainAdminId) await User.updateOne({ _id: previousMainAdminId }, { isMainAdmin: false });
     res.json(user.toSafeObject());
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to update user',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to update user');
   }
 });
 router.delete('/:id', authorize('admin'), async (req, res) => {
@@ -236,10 +248,7 @@ router.delete('/:id', authorize('admin'), async (req, res) => {
       message: 'User deleted successfully',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete user',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete user');
   }
 });
 module.exports = router;

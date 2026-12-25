@@ -32,7 +32,7 @@ export default function PendingTasksList({ onTaskClick }) {
       .get('/tasks')
       .then((res) => {
         if (cancelled) return;
-        const pending = res.data.filter((t) => t.status !== 'delivered');
+        const pending = res.data.filter((t) => t.status !== 'delivered' && t.status !== 'cancelled');
         setTasks(pending);
       })
       .catch((err) => {
@@ -86,16 +86,7 @@ export default function PendingTasksList({ onTaskClick }) {
       )}
 
       {error && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-          }}
-        >
+        <div className="alert alert-error" role="alert">
           {error}
         </div>
       )}
@@ -115,7 +106,7 @@ export default function PendingTasksList({ onTaskClick }) {
             justifyContent: 'center',
           }}
         >
-          No pending tasks — everything's delivered.
+          No pending tasks. Everything is delivered.
         </div>
       )}
 
@@ -220,7 +211,6 @@ export default function PendingTasksList({ onTaskClick }) {
         }
         .pending-task-row:not(.pending-task-row-static):hover {
           border-color: var(--row-glow);
-          // box-shadow: 0 8px 20px -10px var(--row-glow);
           background: var(--bg-panel-raised);
         }
         .pending-task-row:not(.pending-task-row-static):hover .pendingTaskTitle {
@@ -304,4 +294,3 @@ export default function PendingTasksList({ onTaskClick }) {
     </div>
   );
 }
-

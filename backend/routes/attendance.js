@@ -4,6 +4,8 @@ const User = require('../models/User');
 const { protect, authorize } = require('../middleware/auth');
 const { getTeamMemberIds } = require('../utils/teamAccess');
 const { getClearedState, filterCleared, clearAll } = require('../utils/notificationClear');
+const { parseDay, addDays, today, isValidMonth, monthRange } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 router.use(protect);
@@ -13,14 +15,14 @@ router.get('/', async (req, res) => {
   try {
     const filter = {};
     if (req.query.date) {
-      const day = new Date(req.query.date);
-      const nextDay = new Date(day);
-      nextDay.setDate(day.getDate() + 1);
-      filter.date = { $gte: day, $lt: nextDay };
+      const day = parseDay(req.query.date);
+      if (!day) return res.status(400).json({ message: 'Invalid date' });
+      filter.date = { $gte: day, $lt: addDays(day, 1) };
     } else if (req.query.month) {
       // 'YYYY-MM'
-      const [y, m] = req.query.month.split('-').map(Number);
-      filter.date = { $gte: new Date(y, m - 1, 1), $lt: new Date(y, m, 1) };
+      if (!isValidMonth(req.query.month)) return res.status(400).json({ message: 'Invalid month' });
+      const { start, end } = monthRange(req.query.month);
+      filter.date = { $gte: start, $lt: end };
     }
     if (req.query.employee) filter.employee = req.query.employee;
 
@@ -41,7 +43,7 @@ router.get('/', async (req, res) => {
     const records = await Attendance.find(filter).populate('employee', 'name email department').sort({ date: -1 });
     res.json(records);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch attendance', error: err.message });
+    sendError(res, err, 'Failed to fetch attendance');
   }
 });
 
@@ -55,7 +57,7 @@ router.get('/roster', authorize('admin', 'manager'), async (req, res) => {
     const employees = await User.find(filter).select('name email department role').sort({ name: 1 });
     res.json(employees);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch roster', error: err.message });
+    sendError(res, err, 'Failed to fetch roster');
   }
 });
 
@@ -65,9 +67,7 @@ router.get('/roster', authorize('admin', 'manager'), async (req, res) => {
 router.get('/alerts', async (req, res) => {
   try {
     const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 30);
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
-    since.setDate(since.getDate() - (days - 1));
+    const since = addDays(today(), 1 - days);
 
     const filter = {
       date: { $gte: since },
@@ -84,13 +84,12 @@ router.get('/alerts', async (req, res) => {
 
     const records = await Attendance.find(filter)
       .populate('employee', 'name email department')
-      .sort({ date: -1, updatedAt: -1 })
-      .limit(50);
+      .sort({ date: -1, updatedAt: -1 });
 
     const clearedState = await getClearedState(req.user._id, 'attendance');
-    res.json(filterCleared(records, clearedState));
+    res.json(filterCleared(records, clearedState).slice(0, 50));
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch attendance alerts', error: err.message });
+    sendError(res, err, 'Failed to fetch attendance alerts');
   }
 });
 
@@ -100,9 +99,7 @@ router.get('/alerts', async (req, res) => {
 router.post('/alerts/clear', async (req, res) => {
   try {
     const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 30);
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
-    since.setDate(since.getDate() - (days - 1));
+    const since = addDays(today(), 1 - days);
 
     const filter = {
       date: { $gte: since },
@@ -121,7 +118,7 @@ router.post('/alerts/clear', async (req, res) => {
     const result = await clearAll(req.user._id, 'attendance', records);
     res.json({ message: 'Attendance alerts cleared', ...result });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to clear attendance alerts', error: err.message });
+    sendError(res, err, 'Failed to clear attendance alerts');
   }
 });
 
@@ -138,8 +135,8 @@ router.post('/', authorize('admin', 'manager'), async (req, res) => {
         return res.status(403).json({ message: 'You can only mark attendance for your own team' });
       }
     }
-    const day = new Date(date);
-    day.setHours(0, 0, 0, 0);
+    const day = parseDay(date);
+    if (!day) return res.status(400).json({ message: 'Invalid date' });
     const record = await Attendance.findOneAndUpdate(
       { employee, date: day },
       {
@@ -155,7 +152,7 @@ router.post('/', authorize('admin', 'manager'), async (req, res) => {
     ).populate('employee', 'name email department');
     res.status(201).json(record);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to mark attendance', error: err.message });
+    sendError(res, err, 'Failed to mark attendance');
   }
 });
 
@@ -163,7 +160,8 @@ router.post('/', authorize('admin', 'manager'), async (req, res) => {
 // days at once (e.g. "mark all present" for today, or "set an off day" for a
 // week). Accepts either `date` (single day, back-compat) or `dates` (array of
 // day strings) plus `entries`: [{ employee, status, notes? }]. `notes` at the
-// top level applies to every entry unless the entry has its own.
+// top level applies to every entry unless the entry has its own. An entry with
+// an empty status clears that employee's record for the day.
 router.post('/bulk', authorize('admin', 'manager'), async (req, res) => {
   try {
     const { date, dates, entries, notes } = req.body;
@@ -177,20 +175,27 @@ router.post('/bulk', authorize('admin', 'manager'), async (req, res) => {
     }
     const results = [];
     for (const rawDate of dateList) {
-      const day = new Date(rawDate);
-      if (Number.isNaN(day.getTime())) continue;
-      day.setHours(0, 0, 0, 0);
+      const day = parseDay(rawDate);
+      if (!day) continue;
       for (const entry of entries) {
         if (allowedIds && !allowedIds.includes(String(entry.employee))) continue;
+        // An empty status means "not marked": remove the record for that day.
+        if (entry.status === '' || entry.status === null) {
+          await Attendance.deleteOne({ employee: entry.employee, date: day });
+          continue;
+        }
+        const update = {
+          employee: entry.employee,
+          date: day,
+          status: Attendance.STATUS_VALUES.includes(entry.status) ? entry.status : 'present',
+          markedBy: req.user._id,
+        };
+        // Only touch notes when new ones were sent, so saving a status keeps the existing note.
+        const newNotes = entry.notes ?? notes;
+        if (newNotes !== undefined) update.notes = newNotes;
         const record = await Attendance.findOneAndUpdate(
           { employee: entry.employee, date: day },
-          {
-            employee: entry.employee,
-            date: day,
-            status: Attendance.STATUS_VALUES.includes(entry.status) ? entry.status : 'present',
-            notes: entry.notes || notes || '',
-            markedBy: req.user._id,
-          },
+          update,
           { upsert: true, new: true, setDefaultsOnInsert: true }
         );
         results.push(record);
@@ -198,7 +203,7 @@ router.post('/bulk', authorize('admin', 'manager'), async (req, res) => {
     }
     res.status(201).json(results);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to bulk mark attendance', error: err.message });
+    sendError(res, err, 'Failed to bulk mark attendance');
   }
 });
 
@@ -215,7 +220,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res) => {
     await record.deleteOne();
     res.json({ message: 'Attendance record deleted' });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to delete attendance record', error: err.message });
+    sendError(res, err, 'Failed to delete attendance record');
   }
 });
 

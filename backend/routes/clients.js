@@ -3,6 +3,7 @@ const Client = require('../models/Client');
 const Invoice = require('../models/Invoice');
 const { protect, authorize } = require('../middleware/auth');
 const { escapeRegex } = require('../utils/escapeRegex');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 router.use(protect);
@@ -19,7 +20,7 @@ router.get('/', async (req, res) => {
     const clients = await Client.find(filter).sort({ createdAt: -1 });
     res.json(clients);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch clients', error: err.message });
+    sendError(res, err, 'Failed to fetch clients');
   }
 });
 
@@ -30,7 +31,7 @@ router.get('/:id', async (req, res) => {
     const invoices = await Invoice.find({ client: client._id }).sort({ createdAt: -1 });
     res.json({ client, invoices });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch client', error: err.message });
+    sendError(res, err, 'Failed to fetch client');
   }
 });
 
@@ -51,7 +52,7 @@ router.post('/', async (req, res) => {
     });
     res.status(201).json(client);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to create client', error: err.message });
+    sendError(res, err, 'Failed to create client');
   }
 });
 
@@ -71,7 +72,7 @@ router.put('/:id', async (req, res) => {
     await client.save();
     res.json(client);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update client', error: err.message });
+    sendError(res, err, 'Failed to update client');
   }
 });
 
@@ -87,7 +88,7 @@ router.delete('/:id', authorize('admin'), async (req, res) => {
     if (!client) return res.status(404).json({ message: 'Client not found' });
     res.json({ message: 'Client deleted successfully' });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to delete client', error: err.message });
+    sendError(res, err, 'Failed to delete client');
   }
 });
 

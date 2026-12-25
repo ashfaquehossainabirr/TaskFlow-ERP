@@ -3,11 +3,14 @@ const Task = require('../models/Task');
 const { protect } = require('../middleware/auth');
 const { getTeamMemberIds } = require('../utils/teamAccess');
 const { getClearedState, filterCleared, clearAll } = require('../utils/notificationClear');
+const { addDays, today } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 router.use(protect);
 
 const THRESHOLD_DAYS = 3;
+const MAX_ALERTS = 20;
 
 // Same scoping as the rest of the app: employees see their own assigned
 // tasks, managers see their team's, admins see everyone's.
@@ -22,15 +25,12 @@ async function scopeToUser(req) {
 
 async function findUpcomingDeadlines(req) {
   const filter = await scopeToUser(req);
-  const now = new Date();
-  const thresholdDate = new Date(now.getTime() + THRESHOLD_DAYS * 24 * 60 * 60 * 1000);
-  filter.deadline = { $lte: thresholdDate };
+  filter.deadline = { $lte: addDays(today(), THRESHOLD_DAYS) };
   filter.status = { $nin: ['delivered', 'cancelled'] };
   return Task.find(filter)
     .populate('assignedTo', 'name email department')
     .populate('project', 'name status')
-    .sort({ deadline: 1 })
-    .limit(20);
+    .sort({ deadline: 1 });
 }
 
 // Dashboard deadline-notification feed (distinct from /tasks/deadlines/upcoming,
@@ -39,9 +39,10 @@ router.get('/deadline-alerts', async (req, res) => {
   try {
     const tasks = await findUpcomingDeadlines(req);
     const clearedState = await getClearedState(req.user._id, 'deadline');
-    res.json(filterCleared(tasks, clearedState));
+    // Limit after filtering, otherwise 20 cleared alerts would hide every newer one.
+    res.json(filterCleared(tasks, clearedState).slice(0, MAX_ALERTS));
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch deadline alerts', error: err.message });
+    sendError(res, err, 'Failed to fetch deadline alerts');
   }
 });
 
@@ -53,7 +54,7 @@ router.post('/deadline-alerts/clear', async (req, res) => {
     const result = await clearAll(req.user._id, 'deadline', tasks);
     res.json({ message: 'Deadline alerts cleared', ...result });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to clear deadline alerts', error: err.message });
+    sendError(res, err, 'Failed to clear deadline alerts');
   }
 });
 

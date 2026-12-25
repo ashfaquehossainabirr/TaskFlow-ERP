@@ -8,6 +8,9 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import { STATUS_LABELS, STATUS_ORDER } from '../utils/deadline';
 import { canManageTasks } from '../utils/roles';
+import useLoader from '../hooks/useLoader';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 import Spinner from '../components/Spinner';
 
 const COLUMN_COLORS = {
@@ -24,7 +27,6 @@ export default function KanbanBoard() {
   const [tasks, setTasks] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [projectFilter, setProjectFilter] = useState('');
   const [dragTaskId, setDragTaskId] = useState(null);
   const [dragOverStatus, setDragOverStatus] = useState(null);
@@ -32,66 +34,49 @@ export default function KanbanBoard() {
   const [editingTask, setEditingTask] = useState(null);
   const [detailTaskId, setDetailTaskId] = useState(null);
   const [confirmDeleteTask, setConfirmDeleteTask] = useState(null);
-  const loadTasks = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (projectFilter) params.project = projectFilter;
-      const res = await api.get('/tasks', {
-        params,
-      });
-      setTasks(res.data);
-    } finally {
-      setLoading(false);
+  const { loading, error, reload } = useLoader(
+    () => api.get('/tasks', { params: projectFilter ? { project: projectFilter } : {} }),
+    (res) => setTasks(res.data),
+    [projectFilter]
+  );
+
+  useEffect(() => {
+    const failed = (err) => toast.error(getErrorMessage(err, 'Could not load the board filters.'));
+    api
+      .get('/projects')
+      .then((res) => setProjects(res.data))
+      .catch(failed);
+    if (isAdmin) {
+      api
+        .get('/users', { params: { role: 'employee' } })
+        .then((res) => setEmployees(res.data))
+        .catch(failed);
     }
-  };
-  const loadEmployees = async () => {
-    if (!isAdmin) return;
-    const res = await api.get('/users', {
-      params: {
-        role: 'employee',
-      },
-    });
-    setEmployees(res.data);
-  };
-  const loadProjects = async () => {
-    const res = await api.get('/projects');
-    setProjects(res.data);
-  };
-  useEffect(() => {
-    loadEmployees();
-    loadProjects();
-  }, []);
-  useEffect(() => {
-    loadTasks();
-  }, [projectFilter]);
-  const handleDropOnColumn = async (status) => {
-    setDragOverStatus(null);
-    const taskId = dragTaskId;
-    setDragTaskId(null);
-    if (!taskId) return;
-    const task = tasks.find((t) => t._id === taskId);
+  }, [isAdmin]);
+
+  const moveTask = async (task, status) => {
     if (!task || task.status === status) return;
-    const prev = tasks;
-    setTasks((ts) =>
-      ts.map((t) =>
-        t._id === task._id
-          ? {
-              ...t,
-              status,
-            }
-          : t
-      )
-    );
+    const setTaskStatus = (value) =>
+      setTasks((ts) => ts.map((t) => (t._id === task._id ? { ...t, status: value } : t)));
+
+    setTaskStatus(status);
     try {
-      await api.patch(`/tasks/${task._id}/status`, {
-        status,
-      });
+      await api.patch(`/tasks/${task._id}/status`, { status });
     } catch (err) {
-      setTasks(prev);
-      alert(err.response?.data?.message || 'Failed to move task');
+      setTaskStatus(task.status);
+      toast.error(getErrorMessage(err, 'Failed to move the task.'));
     }
   };
+
+  const handleDropOnColumn = (status) => {
+    setDragOverStatus(null);
+    setDragTaskId(null);
+    moveTask(
+      tasks.find((t) => t._id === dragTaskId),
+      status
+    );
+  };
+
   const handleSubmit = async (form, taskId) => {
     if (taskId) {
       await api.put(`/tasks/${taskId}`, form);
@@ -99,49 +84,46 @@ export default function KanbanBoard() {
       await api.post('/tasks', form);
     }
   };
-  const handleDelete = (task) => setConfirmDeleteTask(task);
   const performDelete = async () => {
-    const task = confirmDeleteTask;
-    try {
-      await api.delete(`/tasks/${task._id}`);
-      setTasks((ts) => ts.filter((t) => t._id !== task._id));
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete task');
-    } finally {
-      setConfirmDeleteTask(null);
-    }
+    await api.delete(`/tasks/${confirmDeleteTask._id}`);
+    toast.success(`"${confirmDeleteTask.title}" was deleted.`);
+    setTasks((ts) => ts.filter((t) => t._id !== confirmDeleteTask._id));
+    setConfirmDeleteTask(null);
   };
+
   const columns = STATUS_ORDER.map((status) => ({
     status,
     label: STATUS_LABELS[status],
     color: COLUMN_COLORS[status],
     tasks: tasks.filter((t) => t.status === status),
   }));
-  
+
   return (
     <PageShell
       title="Kanban Board"
-      subtitle="Drag a card into a different column to change its status."
+      subtitle="Drag a card to another column, or use the menu on the card, to change its status."
       actions={
         isAdmin && (
           <button
+            type="button"
+            className="btn btn-primary"
             onClick={() => {
               setEditingTask(null);
               setShowForm(true);
             }}
-            style={primaryBtnStyle}
           >
             + New task
           </button>
         )
       }
     >
-      <div
-        style={{
-          marginBottom: 18,
-        }}
-      >
-        <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={selectStyle}>
+      <div className="toolbar">
+        <select
+          className="field"
+          value={projectFilter}
+          onChange={(e) => setProjectFilter(e.target.value)}
+          aria-label="Filter by project"
+        >
           <option value="">All projects</option>
           {projects.map((p) => (
             <option key={p._id} value={p._id}>
@@ -151,7 +133,16 @@ export default function KanbanBoard() {
         </select>
       </div>
 
-      {loading ? (
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+          <button type="button" className="btn btn-sm" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {loading && tasks.length === 0 ? (
         <div style={{ padding: '48px 0' }}>
           <Spinner label="Loading board…" />
         </div>
@@ -168,8 +159,15 @@ export default function KanbanBoard() {
                 e.preventDefault();
                 if (dragOverStatus !== col.status) setDragOverStatus(col.status);
               }}
-              onDragLeave={() => setDragOverStatus((s) => (s === col.status ? null : s))}
-              onDrop={() => handleDropOnColumn(col.status)}
+              onDragLeave={(e) => {
+                // Moving over a card inside the column also fires dragleave.
+                if (e.currentTarget.contains(e.relatedTarget)) return;
+                setDragOverStatus((s) => (s === col.status ? null : s));
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDropOnColumn(col.status);
+              }}
             >
               <div className="kanban-column-header">
                 <span className="kanban-dot" />
@@ -186,12 +184,18 @@ export default function KanbanBoard() {
                     onDragStart={(e) => {
                       setDragTaskId(task._id);
                       e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', task._id); // Firefox needs data to start a drag
                     }}
-                    onDragEnd={() => setDragTaskId(null)}
+                    onDragEnd={() => {
+                      setDragTaskId(null);
+                      setDragOverStatus(null);
+                    }}
                     onClick={() => setDetailTaskId(task._id)}
                     className="kanban-card"
                   >
-                    <div className="kanban-card-title">{task.title}</div>
+                    <button type="button" className="kanban-card-title">
+                      {task.title}
+                    </button>
                     <div className="kanban-card-project mono">{task.project?.name || '—'}</div>
                     <div
                       style={{
@@ -207,21 +211,41 @@ export default function KanbanBoard() {
                         <span className="kanban-card-assignee">{task.assignedTo.name}</span>
                       )}
                     </div>
-                    {isAdmin && (
-                      <div className="kanban-card-actions" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={() => {
-                            setEditingTask(task);
-                            setShowForm(true);
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button onClick={() => handleDelete(task)} className="kanban-danger">
-                          Delete
-                        </button>
-                      </div>
-                    )}
+                    <div className="kanban-card-actions" onClick={(e) => e.stopPropagation()}>
+                      <select
+                        className="field field-sm"
+                        value={task.status}
+                        onChange={(e) => moveTask(task, e.target.value)}
+                        aria-label={`Status of ${task.title}`}
+                      >
+                        {STATUS_ORDER.map((status) => (
+                          <option key={status} value={status}>
+                            {STATUS_LABELS[status]}
+                          </option>
+                        ))}
+                      </select>
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setEditingTask(task);
+                              setShowForm(true);
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => setConfirmDeleteTask(task)}
+                          >
+                            Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -236,16 +260,18 @@ export default function KanbanBoard() {
           gap: 14px;
           overflow-x: auto;
           padding-bottom: 8px;
+          scroll-snap-type: x proximity;
         }
         .kanban-column {
           background: var(--bg-panel);
           border: 1px solid var(--border-hairline-soft);
           border-radius: var(--radius-lg);
-          width: 260px;
-          min-width: 260px;
+          flex: 1 0 min(272px, 84vw);
+          max-width: 380px;
+          scroll-snap-align: start;
           display: flex;
           flex-direction: column;
-          max-height: calc(100vh - 220px);
+          max-height: max(420px, calc(100dvh - 230px));
           transition: border-color 0.15s ease, background 0.15s ease;
         }
         .kanban-column-hover {
@@ -312,6 +338,13 @@ export default function KanbanBoard() {
           cursor: grabbing;
         }
         .kanban-card-title {
+          display: block;
+          width: 100%;
+          padding: 0;
+          border: none;
+          background: none;
+          text-align: left;
+          overflow-wrap: anywhere;
           font-size: 13px;
           font-weight: 600;
           color: var(--text-primary);
@@ -337,17 +370,18 @@ export default function KanbanBoard() {
           padding-top: 8px;
           border-top: 1px solid var(--border-hairline-soft);
         }
-        .kanban-card-actions button {
-          background: transparent;
-          border: 1px solid var(--border-hairline);
-          color: var(--text-secondary);
-          border-radius: 6px;
-          padding: 4px 8px;
-          font-size: 11px;
-          cursor: pointer;
+        .kanban-card-actions select {
+          flex: 1;
         }
-        .kanban-danger {
-          color: var(--status-cancelled) !important;
+        .kanban-card-actions .btn-sm {
+          min-height: 32px;
+          padding: 5px 8px;
+        }
+        @media (max-width: 640px) {
+          .kanban-card-actions .field,
+          .kanban-card-actions .btn-sm {
+            min-height: 38px;
+          }
         }
       `}</style>
 
@@ -359,7 +393,8 @@ export default function KanbanBoard() {
           onClose={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
-            loadTasks();
+            toast.success(editingTask ? 'Task updated.' : 'Task created.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />
@@ -379,22 +414,3 @@ export default function KanbanBoard() {
     </PageShell>
   );
 }
-const primaryBtnStyle = {
-  background: 'var(--accent-cyan)',
-  color: 'var(--text-on-accent)',
-  border: 'none',
-  borderRadius: 8,
-  padding: '10px 18px',
-  fontSize: 13.5,
-  fontWeight: 700,
-  cursor: 'pointer',
-};
-const selectStyle = {
-  background: 'var(--bg-inset)',
-  border: '1px solid var(--border-hairline)',
-  borderRadius: 8,
-  padding: '9px 12px',
-  fontSize: 13.5,
-  color: 'var(--text-primary)',
-  minWidth: 200,
-};

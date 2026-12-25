@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Banknote,
   Briefcase,
   CalendarCheck,
   CheckCircle2,
@@ -20,6 +19,7 @@ import PageShell from '../components/PageShell';
 import DonutChart from '../components/DonutChart';
 import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
+import { formatDay } from '../utils/date';
 
 /* ---------- helpers ---------- */
 const compact = (n) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(n) || 0);
@@ -28,7 +28,7 @@ const usd = (n) => `$${compact(n)}`;
 const bdt = (n) => `৳${compact(n)}`;
 const signed = (n) => `${n < 0 ? '-' : ''}${compact(Math.abs(n))}`;
 const pretty = (s = '') => String(s).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
+const fmtDate = (value) => formatDay(value, { month: 'short', day: 'numeric', year: 'numeric' });
 
 const PROJECT_COLORS = {
   planning: 'var(--text-info)',
@@ -836,11 +836,8 @@ const css = `
     .rp-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rp-grid-3 > :last-child { grid-column: 1 / -1; }
   }
-  /* tablet */
-  @media (max-width: 900px) {
-    .rp { gap: 30px; }
-    .rp-kpis, .rp-kpis-4, .rp-kpis-5 { grid-template-columns: repeat(2, 1fr); }
-    .rp-updated { display: none; }
+  /* Table rows become cards while there is no room for all columns. */
+  @media (max-width: 1150px) {
     .rp-trow { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; padding: 14px 14px; margin-bottom: 10px; border: 1px solid var(--border-hairline-soft); border-radius: 12px; background: var(--bg-inset); }
     .rp-trow:last-child { border-bottom: 1px solid var(--border-hairline-soft); }
     .rp-thead { display: none; }
@@ -852,6 +849,12 @@ const css = `
     .rp-tcell { text-align: left !important; }
     .rp-tcell .rp-progress { max-width: 100%; }
     .rp-trow .rp-progress-track { background: var(--bg-panel); }
+  }
+  /* tablet */
+  @media (max-width: 900px) {
+    .rp { gap: 30px; }
+    .rp-kpis, .rp-kpis-4, .rp-kpis-5 { grid-template-columns: repeat(2, 1fr); }
+    .rp-updated { display: none; }
   }
   @media (max-width: 700px) {
     .rp-grid-2, .rp-grid-3 { grid-template-columns: 1fr; }

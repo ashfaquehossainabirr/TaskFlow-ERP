@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { exactMoney, exactBDT } from '../utils/currency';
+import { formatTimestamp } from '../utils/date';
 
 const AVATAR_PALETTE = [
   'var(--accent-cyan)',
@@ -154,7 +155,7 @@ export default function KpiCard({ kpi, isAdmin = false, onMark }) {
           {status === 'paid' && (
             <>
               {kpi.paidOn && (
-                <span className="kc-paid-note">Paid {new Date(kpi.paidOn).toLocaleDateString()}</span>
+                <span className="kc-paid-note">Paid {formatTimestamp(kpi.paidOn)}</span>
               )}
               <button type="button" className="kc-btn" disabled={busy} onClick={() => runMark('pending')}>
                 Reopen

@@ -3,21 +3,15 @@ import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { MILESTONE_STATUS_LABELS } from './ProjectStatusBadge';
 import DatePicker from './DatePicker';
+import { toDayKey } from '../utils/date';
 
-const toDateInputValue = (d) => {
-  if (!d) return '';
-  const date = new Date(d);
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60000);
-  return local.toISOString().slice(0, 10);
-};
 
 export default function MilestoneFormModal({ milestone, onClose, onSaved, onSubmit }) {
   const isEdit = Boolean(milestone);
   const [form, setForm] = useState({
     title: milestone?.title || '',
     description: milestone?.description || '',
-    dueDate: toDateInputValue(milestone?.dueDate) || '',
+    dueDate: toDayKey(milestone?.dueDate) || '',
     status: milestone?.status || 'pending',
   });
   const [error, setError] = useState('');

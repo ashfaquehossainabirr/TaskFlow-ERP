@@ -1,133 +1,113 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
-import Spinner from '../components/Spinner';
-import api from '../api/axios';
-import { ATTENDANCE_STATUS_LABELS, ATTENDANCE_STATUS_COLORS, pillStyle } from '../erp/badges';
+import ConfirmModal from '../components/ConfirmModal';
+import DataTable from '../components/DataTable';
 import DatePicker from '../components/DatePicker';
+import SearchInput from '../components/SearchInput';
+import StatGrid from '../components/StatGrid';
+import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
+import { dayRange, formatDay, todayKey } from '../utils/date';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
+import { ATTENDANCE_STATUS_LABELS, ATTENDANCE_STATUS_COLORS } from '../erp/badges';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const matchesEmployee = (emp, query) =>
+  [emp.name, emp.email, emp.department].some((text) => (text || '').toLowerCase().includes(query));
 
-function dateRange(startStr, endStr) {
-  const start = new Date(startStr);
-  const end = new Date(endStr);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return [];
-  const days = [];
-  const cursor = new Date(start);
-  // Cap at 62 days so a mistyped range can't trigger thousands of writes.
-  let guard = 0;
-  while (cursor <= end && guard < 62) {
-    days.push(cursor.toISOString().slice(0, 10));
-    cursor.setDate(cursor.getDate() + 1);
-    guard += 1;
-  }
-  return days;
-}
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export default function Attendance() {
-  const [date, setDate] = useState(todayStr());
+  const [date, setDate] = useState(todayKey);
   const [roster, setRoster] = useState([]);
-  const [records, setRecords] = useState({}); // employeeId -> record
-  const [loading, setLoading] = useState(true);
+  const [saved, setSaved] = useState({}); // employeeId -> status stored on the server
+  const [draft, setDraft] = useState({}); // employeeId -> status changed here, not saved yet
   const [saving, setSaving] = useState(false);
-  const [banner, setBanner] = useState('');
+  const [pendingDate, setPendingDate] = useState(''); // date to open once unsaved changes are discarded
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   const [offDayOpen, setOffDayOpen] = useState(false);
-  const [offDayStart, setOffDayStart] = useState(todayStr());
-  const [offDayEnd, setOffDayEnd] = useState(todayStr());
+  const [offDayStart, setOffDayStart] = useState(todayKey);
+  const [offDayEnd, setOffDayEnd] = useState(todayKey);
   const [offDaySelected, setOffDaySelected] = useState(new Set());
   const [offDayNotes, setOffDayNotes] = useState('');
   const [offDaySaving, setOffDaySaving] = useState(false);
-  const [offDayBanner, setOffDayBanner] = useState('');
   const [offDayQuery, setOffDayQuery] = useState('');
   const [offDaySuggestOpen, setOffDaySuggestOpen] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const [rosterRes, attendanceRes] = await Promise.all([
-        api.get('/attendance/roster'),
-        api.get('/attendance', { params: { date } }),
-      ]);
+  const { loading, error, reload } = useLoader(
+    () => Promise.all([api.get('/attendance/roster'), api.get('/attendance', { params: { date } })]),
+    ([rosterRes, attendanceRes]) => {
       setRoster(rosterRes.data);
-      const map = {};
-      attendanceRes.data.forEach((r) => {
-        map[r.employee._id] = r;
+      const statuses = {};
+      attendanceRes.data.forEach((record) => {
+        // The employee is missing on records of a deleted account.
+        if (record.employee) statuses[record.employee._id] = record.status;
       });
-      setRecords(map);
-    } finally {
-      setLoading(false);
+      setSaved(statuses);
+    },
+    [date]
+  );
+
+  const statusOf = (employeeId) => draft[employeeId] ?? saved[employeeId] ?? '';
+
+  const changes = roster.filter((emp) => emp._id in draft && draft[emp._id] !== (saved[emp._id] ?? ''));
+
+  const openDate = (nextDate) => {
+    setPendingDate('');
+    setDraft({});
+    setSaved({});
+    setDate(nextDate);
+  };
+
+  const changeDate = (nextDate) => {
+    if (nextDate === date) return;
+    if (changes.length > 0) setPendingDate(nextDate);
+    else openDate(nextDate);
+  };
+
+  const setStatus = (employeeId, status) => setDraft((d) => ({ ...d, [employeeId]: status }));
+
+  // Fills in only the people who have no status yet, so a leave or an absence
+  // that is already recorded is not overwritten.
+  const markRestPresent = () => {
+    const unmarked = roster.filter((emp) => !statusOf(emp._id));
+    if (unmarked.length === 0) {
+      toast.success('Everyone already has a status for this day.');
+      return;
     }
-  };
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date]);
-
-  // Debounce the search box so filtering (and the "X of Y match" count)
-  // only recomputes ~300ms after the admin stops typing.
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const setStatus = (employeeId, status) => {
-    setRecords((r) => ({
-      ...r,
-      [employeeId]: { ...(r[employeeId] || { employee: { _id: employeeId } }), status, _dirty: true },
-    }));
-  };
-
-  const markAllPresent = () => {
-    setRecords((r) => {
-      const next = { ...r };
-      roster.forEach((emp) => {
-        next[emp._id] = { ...(next[emp._id] || { employee: emp }), status: 'present', _dirty: true };
-      });
-      return next;
-    });
+    setDraft((d) => ({ ...d, ...Object.fromEntries(unmarked.map((emp) => [emp._id, 'present'])) }));
   };
 
   const summary = useMemo(() => {
-    const counts = {};
-    Object.keys(ATTENDANCE_STATUS_LABELS).forEach((s) => (counts[s] = 0));
+    const counts = Object.fromEntries(Object.keys(ATTENDANCE_STATUS_LABELS).map((status) => [status, 0]));
     roster.forEach((emp) => {
-      const status = records[emp._id]?.status;
+      const status = draft[emp._id] ?? saved[emp._id];
       if (status) counts[status] += 1;
     });
     return counts;
-  }, [records, roster]);
+  }, [draft, saved, roster]);
 
-  const filteredRoster = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    if (!q) return roster;
-    return roster.filter((emp) => {
-      const name = (emp.name || '').toLowerCase();
-      const email = (emp.email || '').toLowerCase();
-      const dept = (emp.department || '').toLowerCase();
-      return name.includes(q) || email.includes(q) || dept.includes(q);
-    });
-  }, [roster, debouncedSearch]);
+  const query = search.trim().toLowerCase();
+  const filteredRoster = useMemo(
+    () => (query ? roster.filter((emp) => matchesEmployee(emp, query)) : roster),
+    [roster, query]
+  );
 
   const saveAll = async () => {
     setSaving(true);
-    setBanner('');
     try {
-      const entries = roster
-        .filter((emp) => records[emp._id]?.status)
-        .map((emp) => ({ employee: emp._id, status: records[emp._id].status }));
-      if (entries.length === 0) {
-        setBanner('Mark at least one status before saving.');
-        setSaving(false);
-        return;
-      }
+      // An empty status removes the record, which puts the day back to "Not marked".
+      const entries = changes.map((emp) => ({ employee: emp._id, status: draft[emp._id] }));
       await api.post('/attendance/bulk', { date, entries });
-      setBanner('Attendance saved.');
-      load();
+      toast.success(`Attendance saved for ${plural(entries.length, 'employee')}.`);
+      setSaved((current) => ({
+        ...current,
+        ...Object.fromEntries(entries.map((e) => [e.employee, e.status])),
+      }));
+      setDraft({});
     } catch (err) {
-      setBanner(err.response?.data?.message || 'Failed to save attendance');
+      toast.error(getErrorMessage(err, 'Failed to save attendance.'));
     } finally {
       setSaving(false);
     }
@@ -142,26 +122,22 @@ export default function Attendance() {
     });
   };
 
-  const offDayDates = useMemo(() => dateRange(offDayStart, offDayEnd), [offDayStart, offDayEnd]);
+  const offDayDates = useMemo(() => dayRange(offDayStart, offDayEnd), [offDayStart, offDayEnd]);
 
   // Employees still available to add, matching the off-day search box (or the
   // first handful of the roster when the box is empty), for the dropdown.
   const offDaySuggestions = useMemo(() => {
     const q = offDayQuery.trim().toLowerCase();
     const pool = roster.filter((emp) => !offDaySelected.has(emp._id));
-    const matches = q
-      ? pool.filter((emp) => {
-          const name = (emp.name || '').toLowerCase();
-          const email = (emp.email || '').toLowerCase();
-          const dept = (emp.department || '').toLowerCase();
-          return name.includes(q) || email.includes(q) || dept.includes(q);
-        })
-      : pool;
+    const matches = q ? pool.filter((emp) => matchesEmployee(emp, q)) : pool;
     return matches.slice(0, 8);
   }, [roster, offDaySelected, offDayQuery]);
 
   const selectedOffDayEmployees = useMemo(
-    () => Array.from(offDaySelected).map((id) => roster.find((emp) => emp._id === id)).filter(Boolean),
+    () =>
+      Array.from(offDaySelected)
+        .map((id) => roster.find((emp) => emp._id === id))
+        .filter(Boolean),
     [offDaySelected, roster]
   );
 
@@ -171,31 +147,72 @@ export default function Attendance() {
   };
 
   const saveOffDay = async () => {
-    setOffDayBanner('');
     if (offDaySelected.size === 0) {
-      setOffDayBanner('Select at least one employee.');
+      toast.error('Select at least one employee.');
       return;
     }
     if (offDayDates.length === 0) {
-      setOffDayBanner('Choose a valid date range (end date on or after the start date).');
+      toast.error('Choose a valid date range (end date on or after the start date).');
       return;
     }
     setOffDaySaving(true);
     try {
-      const entries = Array.from(offDaySelected).map((employeeId) => ({ employee: employeeId, status: 'holiday' }));
+      const entries = Array.from(offDaySelected).map((employeeId) => ({
+        employee: employeeId,
+        status: 'holiday',
+      }));
       await api.post('/attendance/bulk', { dates: offDayDates, entries, notes: offDayNotes });
-      setOffDayBanner(
-        `Off day set for ${entries.length} employee${entries.length === 1 ? '' : 's'} across ${offDayDates.length} day${
-          offDayDates.length === 1 ? '' : 's'
-        }.`
+      toast.success(
+        `Off day set for ${plural(entries.length, 'employee')} across ${plural(offDayDates.length, 'day')}.`
       );
-      if (offDayDates.includes(date)) load();
+      setOffDaySelected(new Set());
+      setOffDayNotes('');
+      setOffDayOpen(false);
+      if (offDayDates.includes(date)) reload();
     } catch (err) {
-      setOffDayBanner(err.response?.data?.message || 'Failed to set off day');
+      toast.error(getErrorMessage(err, 'Failed to set the off day.'));
     } finally {
       setOffDaySaving(false);
     }
   };
+
+  const columns = [
+    {
+      key: 'employee',
+      label: 'Employee',
+      variant: 'title',
+      render: (emp) => (
+        <>
+          <div className="dt-main">{emp.name}</div>
+          <div className="dt-sub">{emp.email}</div>
+        </>
+      ),
+    },
+    { key: 'department', label: 'Department', render: (emp) => emp.department || '—' },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (emp) => {
+        const status = statusOf(emp._id);
+        return (
+          <select
+            className="field field-sm"
+            value={status}
+            onChange={(e) => setStatus(emp._id, e.target.value)}
+            aria-label={`Attendance status for ${emp.name}`}
+            style={{ fontWeight: 600, color: ATTENDANCE_STATUS_COLORS[status] || 'var(--text-secondary)' }}
+          >
+            <option value="">Not marked</option>
+            {Object.entries(ATTENDANCE_STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        );
+      },
+    },
+  ];
 
   return (
     <PageShell
@@ -206,45 +223,31 @@ export default function Attendance() {
           <DatePicker
             required
             value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="attendance-date-input"
-            style={{
-              background: 'var(--bg-inset)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: 8,
-              padding: '9px 12px',
-              fontSize: 13.5,
-              color: 'var(--text-primary)',
-            }}
+            onChange={(e) => changeDate(e.target.value)}
+            className="field page-date"
           />
-          <button onClick={markAllPresent} style={secondaryBtn} className="attendance-action-btn">
-            Mark all present
-          </button>
-          <button onClick={() => setOffDayOpen((v) => !v)} style={secondaryBtn} className="attendance-action-btn">
+          <button
+            type="button"
+            onClick={() => setOffDayOpen((v) => !v)}
+            className="btn"
+            aria-expanded={offDayOpen}
+          >
             {offDayOpen ? 'Close off day panel' : 'Set off day'}
           </button>
-          <button onClick={saveAll} disabled={saving} style={primaryBtn} className="attendance-action-btn">
-            {saving ? 'Saving…' : 'Save attendance'}
+          <button type="button" onClick={markRestPresent} disabled={loading} className="btn">
+            Mark rest present
+          </button>
+          <button
+            type="button"
+            onClick={saveAll}
+            disabled={saving || changes.length === 0}
+            className="btn btn-primary"
+          >
+            {saving ? 'Saving…' : changes.length > 0 ? `Save changes (${changes.length})` : 'Save attendance'}
           </button>
         </div>
       }
     >
-      {banner && (
-        <div
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '10px 14px',
-            fontSize: 13,
-            marginBottom: 16,
-            color: 'var(--text-secondary)',
-          }}
-        >
-          {banner}
-        </div>
-      )}
-
       {offDayOpen && (
         <div
           className="off-day-panel"
@@ -256,16 +259,43 @@ export default function Attendance() {
             marginBottom: 20,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              flexWrap: 'wrap',
+              gap: 12,
+              marginBottom: 14,
+            }}
+          >
             <div>
-              <h2 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display)', fontSize: 15.5, fontWeight: 700 }}>Set off day</h2>
+              <h2
+                style={{
+                  margin: '0 0 4px',
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 15.5,
+                  fontWeight: 700,
+                }}
+              >
+                Set off day
+              </h2>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                Mark a holiday/off day for one or more employees. It syncs immediately to their attendance page.
+                Mark a holiday/off day for one or more employees. It syncs immediately to their attendance
+                page.
               </p>
             </div>
           </div>
 
-          <div className="off-day-fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 14 }}>
+          <div
+            className="off-day-fields"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+              gap: 12,
+              marginBottom: 14,
+            }}
+          >
             <label style={offDayLabelStyle}>
               Start date
               <DatePicker
@@ -276,12 +306,18 @@ export default function Attendance() {
                   setOffDayStart(val);
                   setOffDayEnd((prevEnd) => (prevEnd < val ? val : prevEnd));
                 }}
-                style={offDayInputStyle}
+                className="field"
               />
             </label>
             <label style={offDayLabelStyle}>
               End date
-              <DatePicker required value={offDayEnd} min={offDayStart} onChange={(e) => setOffDayEnd(e.target.value)} style={offDayInputStyle} />
+              <DatePicker
+                required
+                value={offDayEnd}
+                min={offDayStart}
+                onChange={(e) => setOffDayEnd(e.target.value)}
+                className="field"
+              />
             </label>
             <label style={offDayLabelStyle}>
               Reason / notes (optional)
@@ -290,22 +326,36 @@ export default function Attendance() {
                 value={offDayNotes}
                 onChange={(e) => setOffDayNotes(e.target.value)}
                 placeholder="e.g. National holiday"
-                style={offDayInputStyle}
+                className="field"
               />
             </label>
           </div>
 
           <div style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Employees {selectedOffDayEmployees.length > 0 ? `(${selectedOffDayEmployees.length} selected)` : ''}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 8,
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: 'var(--text-muted)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
+                Employees{' '}
+                {selectedOffDayEmployees.length > 0 ? `(${selectedOffDayEmployees.length} selected)` : ''}
               </span>
               {selectedOffDayEmployees.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setOffDaySelected(new Set())}
-                  style={{ ...secondaryBtn, padding: '5px 10px', fontSize: 12 }}
-                >
+                <button type="button" onClick={() => setOffDaySelected(new Set())} className="btn btn-sm">
                   Clear all
                 </button>
               )}
@@ -351,9 +401,14 @@ export default function Attendance() {
                 }}
                 onFocus={() => setOffDaySuggestOpen(true)}
                 onBlur={() => setTimeout(() => setOffDaySuggestOpen(false), 120)}
-                placeholder={roster.length === 0 ? 'No team members found' : 'Search employees by name, department, or email…'}
+                placeholder={
+                  roster.length === 0
+                    ? 'No team members found'
+                    : 'Search employees by name, department, or email…'
+                }
                 disabled={roster.length === 0}
-                style={{ ...offDayInputStyle, width: '100%', paddingLeft: 32 }}
+                className="field"
+                style={{ width: '100%', paddingLeft: 34 }}
               />
 
               {offDaySuggestOpen && (
@@ -382,12 +437,11 @@ export default function Attendance() {
             </div>
           </div>
 
-          {offDayBanner && (
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 12 }}>{offDayBanner}</div>
-          )}
-
-          <div className="off-day-footer" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <button onClick={saveOffDay} disabled={offDaySaving} style={primaryBtn} className="attendance-action-btn">
+          <div
+            className="off-day-footer"
+            style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+          >
+            <button type="button" onClick={saveOffDay} disabled={offDaySaving} className="btn btn-primary">
               {offDaySaving ? 'Saving…' : 'Set as off day'}
             </button>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -401,166 +455,47 @@ export default function Attendance() {
         </div>
       )}
 
-      <div className="attendance-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12, marginBottom: 20 }}>
-        {Object.entries(ATTENDANCE_STATUS_LABELS).map(([key, label]) => (
-          <div
-            key={key}
-            style={{
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-hairline-soft)',
-              borderRadius: 'var(--radius-md)',
-              padding: '10px 14px',
-            }}
-          >
-            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>{label}</div>
-            <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: ATTENDANCE_STATUS_COLORS[key] }}>
-              {summary[key]}
-            </div>
-          </div>
-        ))}
+      <StatGrid
+        compact
+        items={Object.entries(ATTENDANCE_STATUS_LABELS).map(([key, label]) => ({
+          label,
+          value: summary[key],
+          color: ATTENDANCE_STATUS_COLORS[key],
+        }))}
+      />
+
+      <div className="toolbar">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by name, department, or email…"
+        />
+        <span className="toolbar-note">
+          {formatDay(date, { weekday: 'long', month: 'short', day: 'numeric' })}
+          {query && ` · ${filteredRoster.length} of ${plural(roster.length, 'employee')}`}
+        </span>
       </div>
 
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-hairline-soft)',
-          borderRadius: 'var(--radius-lg)',
-          overflow: 'hidden',
-          padding: 10,
-        }}
-      >
-        <div style={{ padding: '4px 6px 12px' }}>
-          <div style={{ position: 'relative', maxWidth: 420, width: '100%' }}>
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              style={{
-                position: 'absolute',
-                left: 11,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
-                pointerEvents: 'none',
-              }}
-            >
-              <circle cx="11" cy="11" r="7" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search employees by name, department, or email…"
-              style={{
-                width: '100%',
-                background: 'var(--bg-inset)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: 8,
-                padding: '9px 12px 9px 32px',
-                fontSize: 13.5,
-                color: 'var(--text-primary)',
-              }}
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label="Clear search"
-                style={{
-                  position: 'absolute',
-                  right: 8,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  fontSize: 15,
-                  lineHeight: 1,
-                  cursor: 'pointer',
-                  padding: 2,
-                }}
-              >
-                ×
-              </button>
-            )}
-          </div>
-          {search && (
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6, paddingLeft: 2 }}>
-              {filteredRoster.length} of {roster.length} employee{roster.length === 1 ? '' : 's'} match
-            </div>
-          )}
-        </div>
-        <div className="attendance-table-scroll" style={{ overflowX: 'auto', maxHeight: 560, overflowY: 'auto', paddingRight: 6 }}>
-          <table style={{ width: '100%', minWidth: 560, borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg-panel)' }}>
-              <tr>
-                {['Employee', 'Department', 'Status'].map((h) => (
-                  <th key={h} style={thStyle}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={3} style={{ padding: '40px 16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <Spinner label="Loading roster…" />
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {!loading && roster.length === 0 && (
-                <tr>
-                  <td colSpan={3} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No team members found.
-                  </td>
-                </tr>
-              )}
-              {!loading && roster.length > 0 && filteredRoster.length === 0 && (
-                <tr>
-                  <td colSpan={3} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No employees match "{debouncedSearch}".
-                  </td>
-                </tr>
-              )}
-              {filteredRoster.map((emp) => (
-                <tr key={emp._id}>
-                  <td style={tdStyle}>{emp.name}</td>
-                  <td style={tdStyle}>{emp.department || '—'}</td>
-                  <td style={tdStyle}>
-                    <select
-                      value={records[emp._id]?.status || ''}
-                      onChange={(e) => setStatus(emp._id, e.target.value)}
-                      style={{
-                        background: 'var(--bg-inset)',
-                        border: '1px solid var(--border-hairline)',
-                        borderRadius: 6,
-                        padding: '6px 10px',
-                        fontSize: 13,
-                        color: records[emp._id]?.status ? ATTENDANCE_STATUS_COLORS[records[emp._id].status] : 'var(--text-secondary)',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <option value="">Not marked</option>
-                      {Object.entries(ATTENDANCE_STATUS_LABELS).map(([v, l]) => (
-                        <option key={v} value={v}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredRoster}
+        loading={loading}
+        loadingLabel="Loading roster…"
+        error={error}
+        onRetry={reload}
+        minWidth={560}
+        emptyLabel={query ? `No employees match "${search.trim()}".` : 'No team members found.'}
+      />
+
+      {pendingDate && (
+        <ConfirmModal
+          title="Discard changes"
+          message={`You have unsaved attendance changes for ${formatDay(date)}. Leave this date without saving?`}
+          confirmLabel="Discard changes"
+          onConfirm={() => openDate(pendingDate)}
+          onClose={() => setPendingDate('')}
+        />
+      )}
 
       <style>{`
         .attendance-actions {
@@ -670,23 +605,16 @@ export default function Attendance() {
           color: var(--text-muted);
         }
 
-        @media (max-width: 900px) {
-          .attendance-summary-grid {
-            grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)) !important;
-          }
-          .off-day-fields {
-            grid-template-columns: 1fr !important;
-          }
-        }
-
         @media (max-width: 640px) {
           .attendance-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
             width: 100%;
           }
-          .attendance-actions .attendance-date-input,
-          .attendance-actions .attendance-action-btn {
-            flex: 1 1 auto;
+          .attendance-actions .page-date,
+          .attendance-actions .btn {
             width: 100%;
+            min-width: 0;
           }
           .off-day-panel {
             padding: 14px !important;
@@ -695,20 +623,8 @@ export default function Attendance() {
             flex-direction: column;
             align-items: stretch !important;
           }
-          .off-day-footer .attendance-action-btn {
-            width: 100%;
-          }
           .off-day-search {
             max-width: 100%;
-          }
-          .attendance-summary-grid {
-            grid-template-columns: repeat(2, 1fr) !important;
-          }
-        }
-
-        @media (max-width: 480px) {
-          .attendance-table-scroll {
-            max-height: 480px;
           }
         }
       `}</style>
@@ -716,42 +632,6 @@ export default function Attendance() {
   );
 }
 
-const thStyle = {
-  textAlign: 'left',
-  padding: '10px 16px',
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const tdStyle = {
-  padding: '14px 16px',
-  fontSize: 13.5,
-  color: 'var(--text-primary)',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const primaryBtn = {
-  background: 'var(--accent-cyan)',
-  color: 'var(--text-on-accent)',
-  border: 'none',
-  borderRadius: 8,
-  padding: '9px 16px',
-  fontSize: 13.5,
-  fontWeight: 700,
-  cursor: 'pointer',
-};
-const secondaryBtn = {
-  background: 'transparent',
-  color: 'var(--text-secondary)',
-  border: '1px solid var(--border-hairline)',
-  borderRadius: 8,
-  padding: '9px 16px',
-  fontSize: 13.5,
-  fontWeight: 600,
-  cursor: 'pointer',
-};
 const offDayLabelStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -761,15 +641,4 @@ const offDayLabelStyle = {
   color: 'var(--text-muted)',
   textTransform: 'uppercase',
   letterSpacing: '0.04em',
-};
-const offDayInputStyle = {
-  background: 'var(--bg-inset)',
-  border: '1px solid var(--border-hairline)',
-  borderRadius: 8,
-  padding: '9px 12px',
-  fontSize: 13.5,
-  fontWeight: 400,
-  textTransform: 'none',
-  letterSpacing: 'normal',
-  color: 'var(--text-primary)',
 };

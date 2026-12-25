@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/axios';
+import { daysFromToday, formatDay } from '../utils/date';
 
 const STATUS_META = {
   absent: {
@@ -26,14 +27,11 @@ const SEEN_KEY = 'tf-notif-seen-at';
 const POLL_MS = 120000;
 
 function relativeDay(dateStr) {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
-  const diff = Math.round((startOfDay(now) - startOfDay(d)) / (24 * 60 * 60 * 1000));
+  const diff = -daysFromToday(dateStr);
   if (diff === 0) return 'Today';
   if (diff === 1) return 'Yesterday';
   if (diff > 1) return `${diff} days ago`;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDay(dateStr, { month: 'short', day: 'numeric' });
 }
 
 export default function NotificationBell() {
@@ -75,8 +73,15 @@ export default function NotificationBell() {
     function onClickOutside(e) {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
     }
+    function onEscape(e) {
+      if (e.key === 'Escape') setOpen(false);
+    }
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onEscape);
+    };
   }, []);
 
   const clearAll = () => {
@@ -122,7 +127,7 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="notif-dropdown" role="menu">
+        <div className="notif-dropdown">
           <div className="notif-dropdown-header">
             <span>Attendance Alerts</span>
             <div className="notif-dropdown-header-right">
@@ -176,8 +181,8 @@ export default function NotificationBell() {
         }
         .notif-bell-btn {
           position: relative;
-          width: 34px;
-          height: 34px;
+          width: 40px;
+          height: 40px;
           display: flex;
           align-items: center;
           justify-content: center;

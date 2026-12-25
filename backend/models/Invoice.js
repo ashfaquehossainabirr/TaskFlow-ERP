@@ -1,6 +1,10 @@
 const mongoose = require('mongoose');
 
+const { isPastDay } = require('../utils/dates');
+
 const STATUS_VALUES = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
+// Billed to the client but not paid yet. Drafts have not been sent, so they do not count.
+const OUTSTANDING_STATUSES = ['sent', 'overdue'];
 
 const invoiceItemSchema = new mongoose.Schema(
   {
@@ -107,9 +111,15 @@ invoiceSchema.virtual('total').get(function getTotal() {
   return Math.max(0, this.subtotal + this.taxAmount - (this.discount || 0));
 });
 
+// Marked overdue by hand, or sent and past its due date.
+invoiceSchema.virtual('isOverdue').get(function getIsOverdue() {
+  return this.status === 'overdue' || (this.status === 'sent' && isPastDay(this.dueDate));
+});
+
 invoiceSchema.set('toJSON', { virtuals: true });
 invoiceSchema.set('toObject', { virtuals: true });
 
 invoiceSchema.statics.STATUS_VALUES = STATUS_VALUES;
+invoiceSchema.statics.OUTSTANDING_STATUSES = OUTSTANDING_STATUSES;
 
 module.exports = mongoose.model('Invoice', invoiceSchema);

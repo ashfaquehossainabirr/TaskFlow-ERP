@@ -60,6 +60,7 @@ cp .env.example .env
 Edit `.env`:
 - `MONGO_URI` — your MongoDB connection string
 - `JWT_SECRET` — replace with a long random string
+- `APP_TIMEZONE` — the time zone your team works in, for example `Asia/Dhaka`. It decides what "today", "this month" and "overdue" mean
 - `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` — credentials for the first admin account
 
 Install and run:
@@ -76,6 +77,13 @@ npm run dev    # starts the API on http://localhost:5000 (nodemon, auto-restarts
 npm run migrate:projects
 ```
 This is safe to run more than once — it skips anything already migrated.
+
+**If your server did not run in UTC** and you already have attendance records, some of them may be stored
+one day off. Back up the database, then check and fix them:
+```bash
+npm run migrate:attendance-dates             # only lists what would change
+npm run migrate:attendance-dates -- --apply  # writes the changes
+```
 
 Health check: `GET http://localhost:5000/api/health`
 
@@ -126,10 +134,18 @@ backend/
   routes/attendance.js    # HR attendance mark/bulk-mark/list
   routes/payroll.js       # HR payroll generate/edit/mark-paid
   routes/dashboard.js     # cross-module Overview snapshot
+  utils/dates.js          # all date rules (time zone, months, overdue)
+  utils/sendError.js      # turns errors into clear API messages
   middleware/auth.js      # JWT verification + role guard
   seed.js                 # creates the first admin account
 
 frontend/
+  src/styles/ui.css             # shared buttons, fields, cards, tables, messages
+  src/components/AppLayout.jsx  # sidebar + mobile top bar around every page
+  src/components/DataTable.jsx  # the table used on every list page (cards on small screens)
+  src/components/Toaster.jsx    # short success/error messages
+  src/hooks/useLoader.js        # loading, error and reload state for pages
+  src/utils/date.js             # date formatting; use it instead of new Date(x) for deadlines etc.
   src/pages/Login.jsx
   src/pages/Overview.jsx        # dashboard: task stats + Business Snapshot
   src/pages/Tasks.jsx           # full task list, create/edit/assign (admin), status update (all)

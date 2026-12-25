@@ -3,6 +3,9 @@ import api from '../api/axios';
 import DeadlineChip from './DeadlineChip';
 import { useAuth } from '../context/AuthContext';
 import { canManageTasks } from '../utils/roles';
+import { daysFromToday } from '../utils/date';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 
 export default function DeadlineNotificationBanner({ onTaskClick }) {
   const { user } = useAuth();
@@ -30,14 +33,13 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
     api
       .post('/notifications/deadline-alerts/clear')
       .then(() => setTasks([]))
-      .catch(() => {})
+      .catch((err) => toast.error(getErrorMessage(err, 'Could not clear the alerts.')))
       .finally(() => setClearing(false));
   };
 
   if (loading || tasks.length === 0) return null;
 
-  const startOfToday = new Date(new Date().setHours(0, 0, 0, 0));
-  const overdueCount = tasks.filter((t) => new Date(t.deadline) < startOfToday).length;
+  const overdueCount = tasks.filter((t) => daysFromToday(t.deadline) < 0).length;
 
   return (
     <div className="deadline-notif-banner">
@@ -47,10 +49,16 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
         </span>
         <div className="deadline-notif-text">
           <div className="deadline-notif-title">
-            {tasks.length} task{tasks.length === 1 ? '' : 's'} {isManager ? 'on your team ' : ''}due within 3 days
+            {tasks.length} task{tasks.length === 1 ? '' : 's'} {isManager ? 'on your team ' : ''}
+            {tasks.length === 1 ? 'needs' : 'need'} attention
           </div>
           <div className="deadline-notif-sub">
-            {overdueCount > 0 ? `${overdueCount} already overdue — ` : ''}Review before they slip.
+            {[
+              overdueCount > 0 && `${overdueCount} overdue`,
+              tasks.length > overdueCount && `${tasks.length - overdueCount} due within 3 days`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
           </div>
         </div>
         <button type="button" className="deadline-notif-clear-btn" onClick={clearAll} disabled={clearing}>
@@ -67,10 +75,12 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
             onClick={() => onTaskClick && onTaskClick(task)}
           >
             <span className="deadline-notif-item-title">{task.title}</span>
-            {isManager && task.assignedTo?.name && (
-              <span className="deadline-notif-item-assignee">{task.assignedTo.name}</span>
-            )}
-            <DeadlineChip deadline={task.deadline} status={task.status} />
+            <span className="deadline-notif-item-meta">
+              <DeadlineChip deadline={task.deadline} status={task.status} />
+              {isManager && task.assignedTo?.name && (
+                <span className="deadline-notif-item-assignee">{task.assignedTo.name}</span>
+              )}
+            </span>
           </button>
         ))}
       </div>
@@ -140,7 +150,7 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
         }
         .deadline-notif-item {
           display: flex;
-          align-items: center;
+          flex-direction: column;
           gap: 8px;
           text-align: left;
           background: var(--bg-panel);
@@ -152,9 +162,14 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
         .deadline-notif-item:hover {
           border-color: var(--chip-urgent-border);
         }
-        .deadline-notif-item-title {
-          flex: 1;
+        .deadline-notif-item-meta {
+          display: flex;
+          align-items: center;
+          gap: 8px;
           min-width: 0;
+        }
+        .deadline-notif-item-title {
+          max-width: 100%;
           font-size: 13px;
           font-weight: 600;
           color: var(--text-primary);
@@ -165,8 +180,7 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
         .deadline-notif-item-assignee {
           font-size: 11px;
           color: var(--text-muted);
-          flex-shrink: 0;
-          max-width: 90px;
+          min-width: 0;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -182,13 +196,6 @@ export default function DeadlineNotificationBanner({ onTaskClick }) {
         @media (max-width: 480px) {
           .deadline-notif-banner {
             padding: 14px 14px;
-          }
-          .deadline-notif-item {
-            flex-wrap: wrap;
-          }
-          .deadline-notif-item-title {
-            width: 100%;
-            white-space: normal;
           }
           .deadline-notif-clear-btn {
             margin-left: 0;
@@ -213,7 +220,14 @@ function BellDotIcon() {
     >
       <path d="M18 8.5c0-3.6-2.7-6.5-6-6.5s-6 2.9-6 6.5c0 5.5-2 7-2 7h16s-2-1.5-2-7z" />
       <path d="M10.3 20.5a1.9 1.9 0 0 0 3.4 0" />
-      <circle cx="18.5" cy="4.5" r="3.2" fill="var(--text-error)" stroke="var(--bg-panel)" strokeWidth="1.5" />
+      <circle
+        cx="18.5"
+        cy="4.5"
+        r="3.2"
+        fill="var(--text-error)"
+        stroke="var(--bg-panel)"
+        strokeWidth="1.5"
+      />
     </svg>
   );
 }

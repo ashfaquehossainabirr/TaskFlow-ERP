@@ -22,22 +22,30 @@ export function TimerProvider({ children }) {
     intervalRef.current = setInterval(tick, 1000);
   };
   useEffect(() => {
+    // Another user (or nobody) is signed in now: drop the previous user's timer.
+    clearTick();
+    setActiveEntry(null);
+    setElapsedSeconds(0);
     if (!user) {
       setLoading(false);
-      return () => {};
+      return undefined;
     }
+    let cancelled = false;
     setLoading(true);
     api
       .get('/time-entries/active')
       .then((res) => {
-        if (res.data) {
+        if (res.data && !cancelled) {
           setActiveEntry(res.data);
           startTick(res.data.startTime);
         }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-    return () => clearTick();
+    return () => {
+      cancelled = true;
+      clearTick();
+    };
   }, [user?._id]);
   const startTimer = useCallback(async (taskId, note) => {
     const res = await api.post('/time-entries/start', {

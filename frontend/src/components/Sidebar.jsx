@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import ActiveTimerBar from './ActiveTimerBar';
 import ThemeToggle from './ThemeToggle';
@@ -39,8 +39,10 @@ const linkStyle = ({ isActive }) => ({
 export default function Sidebar({ isOpen, onClose }) {
   const { user } = useAuth();
   const location = useLocation();
+  const navRef = useRef(null);
   const isAdmin = user?.role === 'admin';
   const isManager = canManageTasks(user?.role);
+  const [animated, setAnimated] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === '1';
@@ -51,7 +53,15 @@ export default function Sidebar({ isOpen, onClose }) {
 
   useEffect(() => {
     onClose && onClose();
-  }, [location.pathname]);
+  }, [location.pathname, onClose]);
+
+  // Escape closes the slide-in menu on small screens.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     try {
@@ -61,70 +71,73 @@ export default function Sidebar({ isOpen, onClose }) {
     }
   }, [collapsed]);
 
+  // Bring the current page's link into view when the menu is longer than the screen.
+  useEffect(() => {
+    navRef.current?.querySelector('.nav-link.active')?.scrollIntoView({ block: 'nearest' });
+  }, [location.pathname, isOpen]);
+
+  const kpiLink = { to: '/kpi', label: 'KPI & Bonus', Icon: IconTrophy };
+  // Links are grouped by the job they belong to; empty groups are not shown.
   const navSections = [
     {
       items: [
         { to: '/', end: true, label: 'Overview', Icon: IconDashboard },
-        ...(isManager ? [{ to: '/reports', label: 'Analysis Reports', Icon: IconPieChart }] : []),
+        isManager && { to: '/reports', label: 'Analysis Reports', Icon: IconPieChart },
+      ],
+    },
+    {
+      heading: 'Work',
+      items: [
         { to: '/projects', label: 'Projects', Icon: IconFolder },
         { to: '/tasks', label: isManager ? 'All Tasks' : 'My Tasks', Icon: IconCheckSquare },
         { to: '/kanban', label: 'Kanban Board', Icon: IconColumns },
         { to: '/calendar', label: 'Calendar', Icon: IconCalendar },
         { to: '/deadlines', label: 'Deadline Watch', Icon: IconAlarm },
-        { to: '/notes', label: 'My Notes', Icon: IconNotebook },
-        { to: '/my-attendance', label: 'My Attendance', Icon: IconCalendarCheck },
-        { to: '/kpi', label: 'KPI & Bonus', Icon: IconTrophy },
       ],
     },
-    ...(isManager
-      ? [
-          {
-            heading: 'CRM',
-            items: [
-              { to: '/leads', label: 'Leads', Icon: IconTarget },
-              { to: '/clients', label: 'Clients', Icon: IconBriefcase },
-            ],
-          },
-        ]
-      : []),
-    ...(isAdmin
-      ? [
-          {
-            heading: 'Finance',
-            items: [
-              { to: '/invoices', label: 'Invoices', Icon: IconReceipt },
-              { to: '/expenses', label: 'Expenses', Icon: IconWallet },
-            ],
-          },
-        ]
-      : []),
-    ...(isManager
-      ? [
-          {
-            heading: 'HR',
-            items: [
-              ...(isAdmin ? [{ to: '/users', label: 'Team & Access', Icon: IconUsers }] : []),
-              { to: '/attendance', label: 'Team Attendance', Icon: IconClipboardCheck },
-              ...(isAdmin ? [{ to: '/payroll', label: 'Payroll', Icon: IconBanknote }] : []),
-              { to: '/employee-stats', label: isAdmin ? 'Employee Stats' : 'My Team', Icon: IconBarChart },
-            ],
-          },
-        ]
-      : isAdmin
-        ? [
-            {
-              heading: 'HR',
-              items: [{ to: '/users', label: 'Team & Access', Icon: IconUsers }],
-            },
-          ]
-        : []),
-  ];
+    {
+      heading: 'CRM',
+      items: [
+        isManager && { to: '/leads', label: 'Leads', Icon: IconTarget },
+        isManager && { to: '/clients', label: 'Clients', Icon: IconBriefcase },
+      ],
+    },
+    {
+      heading: 'Finance',
+      items: [
+        isAdmin && { to: '/invoices', label: 'Invoices', Icon: IconReceipt },
+        isAdmin && { to: '/expenses', label: 'Expenses', Icon: IconWallet },
+        isAdmin && { to: '/payroll', label: 'Payroll', Icon: IconBanknote },
+      ],
+    },
+    {
+      heading: 'Team',
+      items: [
+        isAdmin && { to: '/users', label: 'Team & Access', Icon: IconUsers },
+        isManager && { to: '/attendance', label: 'Team Attendance', Icon: IconClipboardCheck },
+        isManager && { to: '/employee-stats', label: isAdmin ? 'Employee Stats' : 'My Team', Icon: IconBarChart },
+        isManager && kpiLink,
+      ],
+    },
+    {
+      heading: 'Personal',
+      items: [
+        { to: '/my-attendance', label: 'My Attendance', Icon: IconCalendarCheck },
+        !isManager && kpiLink,
+        { to: '/notes', label: 'My Notes', Icon: IconNotebook },
+      ],
+    },
+  ]
+    .map((section) => ({ ...section, items: section.items.filter(Boolean) }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <>
       {isOpen && <div className="sidebar-overlay" onClick={onClose} />}
 
-      <aside className={`sidebar${isOpen ? ' sidebar-open' : ''}${collapsed ? ' sidebar-collapsed' : ''}`}>
+      <aside className={`sidebar${isOpen ? ' sidebar-open' : ''}${collapsed ? ' sidebar-collapsed' : ''}${
+          animated ? ' sidebar-animated' : ''
+        }`}>
         <div className="sidebar-head">
           <div className="sidebar-brand">
             <div className="sidebar-logo">T</div>
@@ -136,7 +149,10 @@ export default function Sidebar({ isOpen, onClose }) {
           <button
             type="button"
             className="sidebar-collapse-toggle"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={() => {
+              setAnimated(true);
+              setCollapsed((c) => !c);
+            }}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             data-tooltip={collapsed ? 'Expand' : 'Collapse'}
           >
@@ -150,10 +166,10 @@ export default function Sidebar({ isOpen, onClose }) {
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" ref={navRef} aria-label="Main menu">
           {navSections.map((section, idx) => (
             <div className="nav-section" key={section.heading || `main-${idx}`}>
-              {section.heading && !collapsed && <div className="nav-section-heading">{section.heading}</div>}
+              {section.heading && <div className="nav-section-heading">{section.heading}</div>}
               {section.items.map(({ to, end, label, Icon }) => (
                 <NavLink key={to} to={to} end={end} style={linkStyle} className="nav-link" data-tooltip={label}>
                   <span className="nav-icon">
@@ -196,7 +212,10 @@ export default function Sidebar({ isOpen, onClose }) {
           position: sticky;
           top: 0;
           overflow: visible;
-          transition: width 0.22s ease;
+        }
+        /* Added on the first toggle, so the menu does not grow into place on page load. */
+        @media (min-width: 901px) {
+          .sidebar-animated { transition: width 0.22s ease; }
         }
         .sidebar.sidebar-collapsed {
           width: var(--sidebar-w-collapsed);
@@ -235,7 +254,7 @@ export default function Sidebar({ isOpen, onClose }) {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 4px 8px 26px;
+          padding: 4px 8px 20px;
           flex-shrink: 0;
         }
         .sidebar-brand {
@@ -323,8 +342,11 @@ export default function Sidebar({ isOpen, onClose }) {
           gap: 3px;
         }
         .nav-section + .nav-section {
-          margin-top: 10px;
-          padding-top: 10px;
+          margin-top: 12px;
+        }
+        .sidebar-collapsed .nav-section + .nav-section {
+          margin-top: 8px;
+          padding-top: 8px;
           border-top: 1px solid var(--border-hairline-soft);
         }
         .nav-section-heading {
@@ -333,13 +355,13 @@ export default function Sidebar({ isOpen, onClose }) {
           letter-spacing: 0.08em;
           text-transform: uppercase;
           color: var(--text-muted);
-          padding: 4px 12px 6px;
+          padding: 2px 12px 4px;
         }
         .nav-link {
           display: flex;
           align-items: center;
           gap: 10px;
-          padding: 10px 14px;
+          padding: 8px 12px;
           border-radius: 8px;
           font-size: 14px;
           font-weight: 500;
@@ -359,7 +381,8 @@ export default function Sidebar({ isOpen, onClose }) {
           justify-content: center;
           padding: 10px;
         }
-        .sidebar-collapsed .nav-label {
+        .sidebar-collapsed .nav-label,
+        .sidebar-collapsed .nav-section-heading {
           display: none;
         }
 
@@ -424,13 +447,15 @@ export default function Sidebar({ isOpen, onClose }) {
             left: 0;
             width: var(--sidebar-w) !important;
             transform: translateX(-100%);
-            transition: transform 0.25s ease, box-shadow 0.25s ease;
+            visibility: hidden;
+            transition: transform 0.25s ease, box-shadow 0.25s ease, visibility 0.25s;
             z-index: 210;
             box-shadow: none;
             overflow: hidden !important;
           }
           .sidebar-open {
             transform: translateX(0);
+            visibility: visible;
             box-shadow: 6px 0 28px rgba(0, 0, 0, 0.28);
           }
           .sidebar-collapse-toggle {
@@ -442,6 +467,9 @@ export default function Sidebar({ isOpen, onClose }) {
           .sidebar-collapsed .sidebar-brand-name,
           .sidebar-collapsed .nav-label {
             display: inline;
+          }
+          .sidebar-collapsed .nav-section-heading {
+            display: block;
           }
           .sidebar-collapsed .footer-extras {
             display: block;
@@ -455,6 +483,9 @@ export default function Sidebar({ isOpen, onClose }) {
           }
           .sidebar-collapsed .nav-link {
             justify-content: flex-start;
+          }
+          .nav-link,
+          .sidebar-collapsed .nav-link {
             padding: 10px 14px;
           }
           .sidebar-close-btn {

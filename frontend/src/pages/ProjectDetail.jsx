@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import PageShell from '../components/PageShell';
 import TaskTable from '../components/TaskTable';
@@ -10,6 +10,10 @@ import { ProjectStatusBadge, MilestoneStatusBadge } from '../components/ProjectS
 import { useAuth } from '../context/AuthContext';
 import Spinner from '../components/Spinner';
 import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
+import { formatDay } from '../utils/date';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -18,61 +22,31 @@ export default function ProjectDetail() {
   const isAdmin = user.role === 'admin';
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [detailTaskId, setDetailTaskId] = useState(null);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState(null);
   const [confirmDeleteMilestone, setConfirmDeleteMilestone] = useState(null);
   const [confirmDeleteProject, setConfirmDeleteProject] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
-    setError('');
-
-    try {
-      const [projectRes, tasksRes] = await Promise.all([
-        api.get(`/projects/${id}`),
-        api.get('/tasks', {
-          params: {
-            project: id,
-          },
-        }),
-      ]);
+  const { loading, error, reload } = useLoader(
+    () => Promise.all([api.get(`/projects/${id}`), api.get('/tasks', { params: { project: id } })]),
+    ([projectRes, tasksRes]) => {
       setProject(projectRes.data);
       setTasks(tasksRes.data);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load this project.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, [id]);
+    },
+    [id]
+  );
 
   const handleStatusChange = async (task, status) => {
-    const prev = tasks;
+    const setTaskStatus = (value) =>
+      setTasks((ts) => ts.map((t) => (t._id === task._id ? { ...t, status: value } : t)));
 
-    setTasks((ts) =>
-      ts.map((t) =>
-        t._id === task._id
-          ? {
-              ...t,
-              status,
-            }
-          : t
-      )
-    );
-
+    setTaskStatus(status);
     try {
-      await api.patch(`/tasks/${task._id}/status`, {
-        status,
-      });
+      await api.patch(`/tasks/${task._id}/status`, { status });
     } catch (err) {
-      setTasks(prev);
-      alert(err.response?.data?.message || 'Failed to update status');
+      setTaskStatus(task.status);
+      toast.error(getErrorMessage(err, 'Failed to update the status.'));
     }
   };
 
@@ -84,34 +58,20 @@ export default function ProjectDetail() {
     }
   };
 
-  const handleMilestoneDelete = (milestone) => setConfirmDeleteMilestone(milestone);
-
   const performMilestoneDelete = async () => {
-    const milestone = confirmDeleteMilestone;
-    try {
-      const res = await api.delete(`/projects/${id}/milestones/${milestone._id}`);
-      setProject(res.data);
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete milestone');
-    } finally {
-      setConfirmDeleteMilestone(null);
-    }
+    await api.delete(`/projects/${id}/milestones/${confirmDeleteMilestone._id}`);
+    toast.success(`Milestone "${confirmDeleteMilestone.title}" was deleted.`);
+    setConfirmDeleteMilestone(null);
+    reload();
   };
-
-  const handleDeleteProject = () => setConfirmDeleteProject(true);
 
   const performDeleteProject = async () => {
-    try {
-      await api.delete(`/projects/${id}`);
-      navigate('/projects');
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete project');
-    } finally {
-      setConfirmDeleteProject(false);
-    }
+    await api.delete(`/projects/${id}`);
+    toast.success(`"${project.name}" was deleted.`);
+    navigate('/projects');
   };
 
-  if (loading) {
+  if (loading && project?._id !== id) {
     return (
       <PageShell title="Loading project…">
         <div style={{ padding: '48px 0' }}>
@@ -123,17 +83,14 @@ export default function ProjectDetail() {
   if (error || !project) {
     return (
       <PageShell title="Project not found">
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '12px 14px',
-            borderRadius: 8,
-            fontSize: 13.5,
-          }}
-        >
+        <Link to="/projects" className="back-link">
+          ← All projects
+        </Link>
+        <div className="alert alert-error" role="alert">
           {error || 'This project could not be found.'}
+          <button type="button" className="btn btn-sm" onClick={reload}>
+            Try again
+          </button>
         </div>
       </PageShell>
     );
@@ -144,10 +101,10 @@ export default function ProjectDetail() {
   );
 
   const completedMilestones = sortedMilestones.filter((m) => m.status === 'completed').length;
-  
+
   const milestonePct =
     sortedMilestones.length > 0 ? Math.round((completedMilestones / sortedMilestones.length) * 100) : 0;
-    
+
   const tasksByMilestone = tasks.reduce((acc, t) => {
     const key = t.milestone || 'unassigned';
     if (!acc[key]) acc[key] = { total: 0, delivered: 0 };
@@ -164,21 +121,13 @@ export default function ProjectDetail() {
       subtitle={project.client ? `Client: ${project.client}` : undefined}
       actions={
         isAdmin && (
-          <button onClick={handleDeleteProject} style={dangerBtn}>
+          <button type="button" className="btn btn-danger" onClick={() => setConfirmDeleteProject(true)}>
             Delete project
           </button>
         )
       }
     >
       <style>{`
-        .pd-milestones-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 10px;
-          margin-bottom: 14px;
-          flex-wrap: wrap;
-        }
         .pd-progress-row {
           display: flex;
           align-items: center;
@@ -229,16 +178,7 @@ export default function ProjectDetail() {
         }
       `}</style>
 
-      <Link
-        to="/projects"
-        style={{
-          fontSize: 13,
-          color: 'var(--accent-cyan)',
-          fontWeight: 600,
-          display: 'inline-block',
-          marginBottom: 18,
-        }}
-      >
+      <Link to="/projects" className="back-link">
         ← All projects
       </Link>
 
@@ -260,7 +200,7 @@ export default function ProjectDetail() {
               color: 'var(--text-muted)',
             }}
           >
-            Start: {new Date(project.startDate).toLocaleDateString()}
+            Start: {formatDay(project.startDate)}
           </span>
         )}
         {project.targetEndDate && (
@@ -271,7 +211,7 @@ export default function ProjectDetail() {
               color: 'var(--text-muted)',
             }}
           >
-            Target end: {new Date(project.targetEndDate).toLocaleDateString()}
+            Target end: {formatDay(project.targetEndDate)}
           </span>
         )}
       </div>
@@ -290,24 +230,16 @@ export default function ProjectDetail() {
         </p>
       )}
 
-      <div className="pd-milestones-header">
-        <h2
-          style={{
-            fontFamily: 'var(--font-display)',
-            fontSize: 16,
-            fontWeight: 700,
-            margin: 0,
-          }}
-        >
-          Milestones
-        </h2>
+      <div className="section-head">
+        <h2 className="section-title">Milestones</h2>
         {isAdmin && (
           <button
+            type="button"
+            className="btn btn-primary"
             onClick={() => {
               setEditingMilestone(null);
               setShowMilestoneForm(true);
             }}
-            style={smallPrimaryBtn}
           >
             + Add milestone
           </button>
@@ -317,7 +249,11 @@ export default function ProjectDetail() {
       {sortedMilestones.length > 0 && (
         <div className="pd-progress-row">
           <div className="pd-progress-bar-wrap">
-            <ProgressBar value={completedMilestones} max={sortedMilestones.length} color="var(--status-delivered)" />
+            <ProgressBar
+              value={completedMilestones}
+              max={sortedMilestones.length}
+              color="var(--status-delivered)"
+            />
           </div>
           <span
             className="mono"
@@ -411,26 +347,25 @@ export default function ProjectDetail() {
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  Due {new Date(m.dueDate).toLocaleDateString()}
+                  Due {formatDay(m.dueDate)}
                 </span>
                 <MilestoneStatusBadge status={m.status} />
                 {isAdmin && (
                   <div className="pd-milestone-actions">
                     <button
+                      type="button"
+                      className="btn btn-sm"
                       onClick={() => {
                         setEditingMilestone(m);
                         setShowMilestoneForm(true);
                       }}
-                      style={iconBtnStyle}
                     >
                       Edit
                     </button>
                     <button
-                      onClick={() => handleMilestoneDelete(m)}
-                      style={{
-                        ...iconBtnStyle,
-                        color: 'var(--status-cancelled)',
-                      }}
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() => setConfirmDeleteMilestone(m)}
                     >
                       Delete
                     </button>
@@ -454,16 +389,7 @@ export default function ProjectDetail() {
         </div>
       )}
 
-      <h2
-        style={{
-          fontFamily: 'var(--font-display)',
-          fontSize: 16,
-          fontWeight: 700,
-          marginBottom: 14,
-        }}
-      >
-        Tasks in this project
-      </h2>
+      <h2 className="section-title">Tasks in this project</h2>
       <TaskTable
         tasks={tasks}
         isAdmin={false}
@@ -478,7 +404,8 @@ export default function ProjectDetail() {
           onClose={() => setShowMilestoneForm(false)}
           onSaved={() => {
             setShowMilestoneForm(false);
-            load();
+            toast.success(editingMilestone ? 'Milestone updated.' : 'Milestone added.');
+            reload();
           }}
           onSubmit={handleMilestoneSubmit}
         />
@@ -508,32 +435,3 @@ export default function ProjectDetail() {
     </PageShell>
   );
 }
-const iconBtnStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 11.5,
-  cursor: 'pointer',
-};
-const smallPrimaryBtn = {
-  background: 'var(--accent-cyan)',
-  color: 'var(--text-on-accent)',
-  border: 'none',
-  borderRadius: 8,
-  padding: '8px 14px',
-  fontSize: 12.5,
-  fontWeight: 700,
-  cursor: 'pointer',
-};
-const dangerBtn = {
-  background: 'transparent',
-  border: '1px solid rgba(239, 100, 97, 0.4)',
-  color: 'var(--status-cancelled)',
-  borderRadius: 8,
-  padding: '10px 16px',
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer',
-};

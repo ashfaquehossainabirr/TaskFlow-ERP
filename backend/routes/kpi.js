@@ -4,6 +4,8 @@ const User = require('../models/User');
 const KpiBonus = require('../models/KpiBonus');
 const { protect, authorize } = require('../middleware/auth');
 const { getTeamMemberIds } = require('../utils/teamAccess');
+const { zonedParts, startOfZonedDay } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 router.use(protect);
@@ -13,14 +15,12 @@ const BONUS_PER_STEP = 1000; // ...earns BDT 1000
 
 function quarterRange(year, quarter) {
   const startMonth = (quarter - 1) * 3;
-  const start = new Date(year, startMonth, 1);
-  const end = new Date(year, startMonth + 3, 1);
-  return { start, end };
+  return { start: startOfZonedDay(year, startMonth, 1), end: startOfZonedDay(year, startMonth + 3, 1) };
 }
 
 function currentQuarter() {
-  const now = new Date();
-  return { year: now.getFullYear(), quarter: Math.floor(now.getMonth() / 3) + 1 };
+  const { year, month } = zonedParts(new Date());
+  return { year, quarter: Math.floor((month - 1) / 3) + 1 };
 }
 
 function parseYearQuarter(req) {
@@ -139,7 +139,7 @@ router.get('/summary', authorize('admin', 'manager'), async (req, res) => {
 
     res.json({ year, quarter, bonusStep: BONUS_STEP, bonusPerStep: BONUS_PER_STEP, rows });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to load KPI summary', error: err.message });
+    sendError(res, err, 'Failed to load KPI summary');
   }
 });
 
@@ -161,7 +161,7 @@ router.get('/my', async (req, res) => {
 
     res.json({ year, quarter, bonusStep: BONUS_STEP, bonusPerStep: BONUS_PER_STEP, kpi: row });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to load your KPI', error: err.message });
+    sendError(res, err, 'Failed to load your KPI');
   }
 });
 
@@ -174,7 +174,7 @@ router.get('/my/history', async (req, res) => {
     }).sort({ year: -1, quarter: -1 });
     res.json(docs);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to load KPI history', error: err.message });
+    sendError(res, err, 'Failed to load KPI history');
   }
 });
 
@@ -190,8 +190,8 @@ router.post('/:employeeId/:year/:quarter/mark', authorize('admin'), async (req, 
     if (!KpiBonus.STATUS_VALUES.includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
     }
-    if (quarter < 1 || quarter > 4) {
-      return res.status(400).json({ message: 'Invalid quarter' });
+    if (!(quarter >= 1 && quarter <= 4) || !Number.isInteger(year)) {
+      return res.status(400).json({ message: 'Invalid year or quarter' });
     }
 
     const employee = await User.findOne({ _id: employeeId, role: 'employee' }).select(
@@ -201,6 +201,7 @@ router.post('/:employeeId/:year/:quarter/mark', authorize('admin'), async (req, 
       return res.status(404).json({ message: 'Employee not found or has no KPI target set' });
     }
 
+    const existing = await KpiBonus.findOne({ employee: employee._id, year, quarter });
     const update = {
       status,
       markedBy: req.user._id,
@@ -213,6 +214,9 @@ router.post('/:employeeId/:year/:quarter/mark', authorize('admin'), async (req, 
       update.achievedValue = null;
       update.bonusAmount = null;
       update.paidOn = null;
+    } else if (existing && existing.status !== 'pending' && existing.targetValue != null) {
+      // Already approved: the amounts were locked at approval, only the status moves on.
+      update.paidOn = status === 'paid' ? existing.paidOn || new Date() : null;
     } else {
       const { start, end } = quarterRange(year, quarter);
       const achievedMap = await computeAchievedMap([employee._id], start, end);
@@ -231,7 +235,7 @@ router.post('/:employeeId/:year/:quarter/mark', authorize('admin'), async (req, 
 
     res.json(doc);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update KPI bonus status', error: err.message });
+    sendError(res, err, 'Failed to update KPI bonus status');
   }
 });
 

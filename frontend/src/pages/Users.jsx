@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
 import UserFormModal from '../components/UserFormModal';
 import ConfirmModal from '../components/ConfirmModal';
+import DataTable from '../components/DataTable';
+import SearchInput from '../components/SearchInput';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
-import useDebounce from '../hooks/useDebounce';
-import Spinner from '../components/Spinner';
+import useLoader from '../hooks/useLoader';
+import { toast } from '../utils/toast';
+import { pillStyle } from '../erp/badges';
 
 const ROLE_COLORS = {
   admin: 'var(--accent-cyan)',
@@ -16,41 +19,32 @@ const ROLE_COLORS = {
 export default function Users() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [search, setSearch] = useState('');
-  const [deletingId, setDeletingId] = useState(null);
+  const [roleFilter, setRoleFilter] = useState('');
   const [confirmDeleteUser, setConfirmDeleteUser] = useState(null);
-  const debouncedSearch = useDebounce(search, 400);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (debouncedSearch) params.search = debouncedSearch;
-      const res = await api.get('/users', {
-        params,
-      });
-      setUsers(res.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, [debouncedSearch]);
+  // The whole team is loaded once and filtered here, so the manager list used by
+  // the table and the form stays complete while searching.
+  const { loading, error, reload } = useLoader(() => api.get('/users'), (res) => setUsers(res.data), []);
 
   const managers = useMemo(() => users.filter((u) => u.role === 'manager'), [users]);
+  const managerNameById = useMemo(() => Object.fromEntries(managers.map((m) => [m._id, m.name])), [managers]);
 
-  const managerNameById = useMemo(() => {
-    const map = {};
-    managers.forEach((m) => {
-      map[m._id] = m.name;
-    });
-    return map;
-  }, [managers]);
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter(
+      (u) =>
+        (!roleFilter || u.role === roleFilter) &&
+        (!q || [u.name, u.email, u.department].some((text) => (text || '').toLowerCase().includes(q)))
+    );
+  }, [users, search, roleFilter]);
+
+  const openForm = (user = null) => {
+    setEditingUser(user);
+    setShowForm(true);
+  };
 
   const handleSubmit = async (form, userId) => {
     if (userId) {
@@ -60,272 +54,121 @@ export default function Users() {
     }
   };
 
-  const canDeleteUser = (target) => {
-    if (target.isMainAdmin) return false;
-    if (target.role !== 'admin') return true;
-    return Boolean(currentUser.isMainAdmin);
+  // Why this account can't be deleted, or '' when it can.
+  const deleteBlockedReason = (target) => {
+    if (target._id === currentUser._id) return 'You cannot delete your own account';
+    if (target.isMainAdmin) return 'The main admin account cannot be deleted';
+    if (target.role === 'admin' && !currentUser.isMainAdmin) {
+      return 'Only the main admin can delete another admin account';
+    }
+    return '';
   };
-
-  const handleDelete = (u) => setConfirmDeleteUser(u);
 
   const performDelete = async () => {
-    const u = confirmDeleteUser;
-
-    setDeletingId(u._id);
-
-    try {
-      await api.delete(`/users/${u._id}`);
-      setUsers((list) => list.filter((x) => x._id !== u._id));
-    } catch (err) {
-      const stillExists = await api
-        .get('/users', {
-          params: {
-            search: u.email,
-          },
-        })
-        .then((res) => res.data.some((x) => x._id === u._id))
-        .catch(() => true);
-      if (stillExists) {
-        alert(err.response?.data?.message || 'Failed to delete user');
-      } else {
-        setUsers((list) => list.filter((x) => x._id !== u._id));
-      }
-    } finally {
-      setDeletingId(null);
-      setConfirmDeleteUser(null);
-    }
+    await api.delete(`/users/${confirmDeleteUser._id}`);
+    setUsers((list) => list.filter((u) => u._id !== confirmDeleteUser._id));
+    toast.success(`${confirmDeleteUser.name} was deleted.`);
+    setConfirmDeleteUser(null);
   };
-  
+
+  const columns = [
+    {
+      key: 'name',
+      label: 'Name',
+      variant: 'title',
+      render: (u) => (
+        <>
+          <div className="dt-main">{u.name}</div>
+          <div className="dt-sub">{u.email}</div>
+        </>
+      ),
+    },
+    {
+      key: 'role',
+      label: 'Role',
+      nowrap: true,
+      render: (u) => (
+        <>
+          <span style={pillStyle(ROLE_COLORS[u.role] || 'var(--text-secondary)')}>{u.role}</span>
+          {u.isMainAdmin && <span className="badge-solid">Main</span>}
+        </>
+      ),
+    },
+    {
+      key: 'manager',
+      label: 'Reports to',
+      render: (u) => (u.role === 'employee' && managerNameById[u.manager]) || '—',
+    },
+    { key: 'department', label: 'Department', render: (u) => u.department || '—' },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (u) => (
+        <span style={pillStyle(u.isActive ? 'var(--status-delivered)' : 'var(--status-cancelled)')}>
+          {u.isActive ? 'Active' : 'Deactivated'}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      variant: 'actions',
+      render: (u) => {
+        const blocked = deleteBlockedReason(u);
+        return (
+          <div className="btn-row">
+            <button type="button" className="btn btn-sm" onClick={() => openForm(u)}>
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={() => setConfirmDeleteUser(u)}
+              disabled={Boolean(blocked)}
+              title={blocked || undefined}
+            >
+              Delete
+            </button>
+          </div>
+        );
+      },
+    },
+  ];
+
   return (
     <PageShell
       title="Team & Access"
       subtitle="Create admin, manager, and employee accounts, and manage who can log in."
       actions={
-        <button
-          onClick={() => {
-            setEditingUser(null);
-            setShowForm(true);
-          }}
-          style={{
-            background: 'var(--accent-cyan)',
-            color: 'var(--text-on-accent)',
-            border: 'none',
-            borderRadius: 8,
-            padding: '10px 18px',
-            fontSize: 13.5,
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
+        <button type="button" className="btn btn-primary" onClick={() => openForm()}>
           + New user
         </button>
       }
     >
-      <div
-        style={{
-          marginBottom: 16,
-        }}
-      >
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name or email…"
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-            minWidth: 260,
-          }}
-        />
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search by name, email, or department…" />
+        <select
+          className="field"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+          aria-label="Filter by role"
+        >
+          <option value="">All roles</option>
+          <option value="admin">Admins</option>
+          <option value="manager">Managers</option>
+          <option value="employee">Employees</option>
+        </select>
       </div>
 
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-hairline-soft)',
-          borderRadius: 'var(--radius-lg)',
-          overflow: 'hidden',
-          padding: '10px',
-        }}
-      >
-        <div
-          style={{
-            overflowX: 'auto',
-            maxHeight: '470px',
-            overflowY: 'auto',
-            paddingRight: '6px',
-          }}
-        >
-          <table
-            style={{
-              width: '100%',
-              minWidth: 720,
-              borderCollapse: 'collapse',
-            }}
-          >
-            <thead
-              style={{
-                position: 'sticky',
-                top: 0,
-                zIndex: 1,
-                background: 'var(--bg-panel)',
-                paddingTop: '6px',
-              }}
-            >
-              <tr>
-                {['Name', 'Email', 'Role', 'Reports to', 'Department', 'Status', ''].map((h) => (
-                  <th
-                    key={h}
-                    style={{
-                      textAlign: 'left',
-                      padding: '10px 16px',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.05em',
-                      borderBottom: '1px solid var(--border-hairline-soft)',
-                    }}
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <Spinner label="Loading users…" />
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {!loading && users.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    style={{
-                      padding: '40px 16px',
-                      textAlign: 'center',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    {search ? 'No users match your search.' : 'No users yet.'}
-                  </td>
-                </tr>
-              )}
-              {users.map((u) => (
-                <tr key={u._id}>
-                  <td style={tdStyle}>{u.name}</td>
-                  <td
-                    style={{
-                      ...tdStyle,
-                    }}
-                    className="mono"
-                  >
-                    {u.email}
-                  </td>
-                  <td style={tdStyle}>
-                    <span
-                      style={{
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                        color: ROLE_COLORS[u.role] || 'var(--text-secondary)',
-                      }}
-                    >
-                      {u.role}
-                    </span>
-                    {u.isMainAdmin && (
-                      <span
-                        style={{
-                          marginLeft: 6,
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: '2px 6px',
-                          borderRadius: 4,
-                          background: 'var(--accent-cyan)',
-                          color: 'var(--text-on-accent)',
-                        }}
-                      >
-                        MAIN
-                      </span>
-                    )}
-                  </td>
-                  <td style={tdStyle}>{u.role === 'employee' ? managerNameById[u.manager] || '—' : '—'}</td>
-                  <td style={tdStyle}>{u.department || '—'}</td>
-                  <td style={tdStyle}>
-                    <span
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 600,
-                        color: u.isActive ? 'var(--status-delivered)' : 'var(--status-cancelled)',
-                      }}
-                    >
-                      {u.isActive ? 'Active' : 'Deactivated'}
-                    </span>
-                  </td>
-                  <td style={tdStyle}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 8,
-                      }}
-                    >
-                      <button
-                        onClick={() => {
-                          setEditingUser(u);
-                          setShowForm(true);
-                        }}
-                        style={iconBtnStyle}
-                      >
-                        Edit
-                      </button>
-                      {canDeleteUser(u) ? (
-                        <button
-                          onClick={() => handleDelete(u)}
-                          disabled={deletingId === u._id}
-                          style={{
-                            ...iconBtnStyle,
-                            color: 'var(--status-cancelled)',
-                            opacity: deletingId === u._id ? 0.6 : 1,
-                            cursor: deletingId === u._id ? 'default' : 'pointer',
-                          }}
-                        >
-                          {deletingId === u._id ? 'Deleting…' : 'Delete'}
-                        </button>
-                      ) : (
-                        <button
-                          disabled
-                          title={
-                            u.isMainAdmin
-                              ? 'The main admin account cannot be deleted'
-                              : 'Only the main admin can delete another admin account'
-                          }
-                          style={{
-                            ...iconBtnStyle,
-                            opacity: 0.4,
-                            cursor: 'not-allowed',
-                          }}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredUsers}
+        loading={loading}
+        loadingLabel="Loading users…"
+        error={error}
+        onRetry={reload}
+        minWidth={760}
+        emptyLabel={search || roleFilter ? 'No users match your filters.' : 'No users yet.'}
+      />
 
       {showForm && (
         <UserFormModal
@@ -335,7 +178,8 @@ export default function Users() {
           onClose={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
-            load();
+            toast.success(editingUser ? 'User updated.' : 'User created.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />
@@ -353,18 +197,3 @@ export default function Users() {
     </PageShell>
   );
 }
-const tdStyle = {
-  padding: '14px 16px',
-  fontSize: 13.5,
-  color: 'var(--text-primary)',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const iconBtnStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 12,
-  cursor: 'pointer',
-};

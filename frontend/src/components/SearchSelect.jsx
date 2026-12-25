@@ -100,6 +100,7 @@ export default function SearchSelect({
       e.preventDefault();
       if (filtered[highlighted]) selectItem(filtered[highlighted]);
     } else if (e.key === 'Escape') {
+      e.preventDefault(); // keeps the dialog around this field open
       setIsOpen(false);
       setQuery(selected ? getLabel(selected) : '');
     }

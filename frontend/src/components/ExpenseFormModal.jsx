@@ -3,14 +3,8 @@ import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { EXPENSE_CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from '../erp/badges';
 import DatePicker from './DatePicker';
+import { toDayKey, todayKey } from '../utils/date';
 
-const toDateInputValue = (d) => {
-  if (!d) return '';
-  const date = new Date(d);
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60000);
-  return local.toISOString().slice(0, 10);
-};
 
 export default function ExpenseFormModal({ expense, onClose, onSaved, onSubmit }) {
   const isEdit = Boolean(expense);
@@ -19,7 +13,7 @@ export default function ExpenseFormModal({ expense, onClose, onSaved, onSubmit }
     title: expense?.title || '',
     category: expense?.category || 'other',
     amount: expense?.amount ?? '',
-    date: toDateInputValue(expense?.date) || toDateInputValue(new Date()),
+    date: toDayKey(expense?.date) || todayKey(),
     vendor: expense?.vendor || '',
     paymentMethod: expense?.paymentMethod || 'bank-transfer',
     notes: expense?.notes || '',

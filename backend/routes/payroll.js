@@ -3,7 +3,9 @@ const Payroll = require('../models/Payroll');
 const User = require('../models/User');
 const Attendance = require('../models/Attendance');
 const { protect, authorize } = require('../middleware/auth');
-const { newDocument, streamPdf, drawBrandHeader, labelValue, drawTableHeader, drawTableRow, bdt } = require('../utils/pdf');
+const { newDocument, streamPdf, drawBrandHeader, labelValue, drawTableHeader, drawTableRow, drawNotes, bdt } = require('../utils/pdf');
+const { daysInMonth, isValidMonth, monthRange, formatMonth, formatTimestamp } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 
 // Every this-many "late" days in a month costs the employee this fraction
@@ -18,12 +20,6 @@ const HALF_DAY_DEDUCTION_FRACTION = 0.5;
 // 4-7 late days => 1 unit, 8-11 => 2 units, etc.
 function lateDeductionUnits(lateCount) {
   return Math.floor(lateCount / LATE_DAYS_PER_PENALTY);
-}
-
-// Actual number of calendar days in the given 'YYYY-MM' month, so the daily
-// rate is accurate whether it's a 28, 29, 30 or 31 day month.
-function daysInMonth(year, month) {
-  return new Date(year, month, 0).getDate();
 }
 
 router.use(protect);
@@ -41,7 +37,7 @@ router.get('/', async (req, res) => {
     const records = await Payroll.find(filter).populate('employee', 'name email department designation').sort({ month: -1 });
     res.json(records);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch payroll records', error: err.message });
+    sendError(res, err, 'Failed to fetch payroll records');
   }
 });
 
@@ -57,7 +53,7 @@ router.use(authorize('admin'));
 router.post('/generate', async (req, res) => {
   try {
     const { month, regenerate } = req.body; // 'YYYY-MM'
-    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+    if (!isValidMonth(month)) {
       return res.status(400).json({ message: 'A valid month (YYYY-MM) is required' });
     }
 
@@ -85,8 +81,7 @@ router.post('/generate', async (req, res) => {
     // treated the same as an absence for pay purposes: the employee is only
     // paid for days that were actually recorded.
     const [y, m] = month.split('-').map(Number);
-    const monthStart = new Date(y, m - 1, 1);
-    const monthEnd = new Date(y, m, 1);
+    const { start: monthStart, end: monthEnd } = monthRange(month);
     const attendanceCounts = await Attendance.aggregate([
       {
         $match: {
@@ -197,7 +192,7 @@ router.post('/generate', async (req, res) => {
       removed,
     });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to generate payroll', error: err.message });
+    sendError(res, err, 'Failed to generate payroll');
   }
 });
 
@@ -213,12 +208,13 @@ router.put('/:id', async (req, res) => {
     if (notes !== undefined) record.notes = notes;
     if (status !== undefined && Payroll.STATUS_VALUES.includes(status)) {
       record.status = status;
-      record.paidOn = status === 'paid' ? new Date() : null;
+      // Keep the original payment date when an already paid payslip is edited.
+      record.paidOn = status === 'paid' ? record.paidOn || new Date() : null;
     }
     await record.save();
     res.json(await record.populate('employee', 'name email department designation'));
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update payroll record', error: err.message });
+    sendError(res, err, 'Failed to update payroll record');
   }
 });
 
@@ -227,11 +223,11 @@ router.patch('/:id/mark-paid', async (req, res) => {
     const record = await Payroll.findById(req.params.id);
     if (!record) return res.status(404).json({ message: 'Payroll record not found' });
     record.status = 'paid';
-    record.paidOn = new Date();
+    if (!record.paidOn) record.paidOn = new Date();
     await record.save();
     res.json(record);
   } catch (err) {
-    res.status(500).json({ message: 'Failed to mark payroll as paid', error: err.message });
+    sendError(res, err, 'Failed to mark payroll as paid');
   }
 });
 
@@ -241,7 +237,7 @@ router.delete('/:id', async (req, res) => {
     if (!record) return res.status(404).json({ message: 'Payroll record not found' });
     res.json({ message: 'Payroll record deleted' });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to delete payroll record', error: err.message });
+    sendError(res, err, 'Failed to delete payroll record');
   }
 });
 
@@ -250,8 +246,7 @@ router.get('/:id/pdf', async (req, res) => {
     const record = await Payroll.findById(req.params.id).populate('employee', 'name email department designation');
     if (!record) return res.status(404).json({ message: 'Payroll record not found' });
 
-    const [year, monthNum] = record.month.split('-').map(Number);
-    const monthLabel = new Date(year, monthNum - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    const monthLabel = formatMonth(record.month);
 
     const doc = await newDocument();
     streamPdf(res, doc, `Payslip-${record.employee?.name || 'employee'}-${record.month}.pdf`);
@@ -282,7 +277,7 @@ router.get('/:id/pdf', async (req, res) => {
       );
     }
     if (record.paidOn) {
-      labelValue(doc, 430, infoY + 46, 'Paid On', new Date(record.paidOn).toLocaleDateString(), { width: 115 });
+      labelValue(doc, 430, infoY + 46, 'Paid On', formatTimestamp(record.paidOn), { width: 115 });
     }
 
     const tableX = 50;
@@ -340,16 +335,25 @@ router.get('/:id/pdf', async (req, res) => {
       ]);
       y += 20;
     }
-    const otherDeductions = Math.max(
-      0,
+    // Difference between what the admin saved and what attendance alone would deduct.
+    // Negative when the admin lowered the total, so the lines always add up to it.
+    const otherDeductions =
       (record.deductions || 0) -
-        (att.lateDeduction || 0) -
-        (att.halfDayDeduction || 0) -
-        (att.absentDeduction || 0) -
-        (att.unsetDeduction || 0)
-    );
-    if (otherDeductions > 0.004) {
-      drawTableRow(doc, tableX, y, deductionColumns, ['Other deductions', bdt(otherDeductions)]);
+      (att.lateDeduction || 0) -
+      (att.halfDayDeduction || 0) -
+      (att.absentDeduction || 0) -
+      (att.unsetDeduction || 0);
+    const hasOtherDeductions = Math.abs(otherDeductions) > 0.004;
+    if (hasOtherDeductions) {
+      drawTableRow(
+        doc,
+        tableX,
+        y,
+        deductionColumns,
+        otherDeductions > 0
+          ? ['Other deductions', bdt(otherDeductions)]
+          : ['Adjustment (deduction waived)', `-${bdt(-otherDeductions)}`]
+      );
       y += 20;
     }
     if (
@@ -357,7 +361,7 @@ router.get('/:id/pdf', async (req, res) => {
       !(att.halfDays > 0) &&
       !(att.absentDays > 0) &&
       !(att.unsetDays > 0) &&
-      otherDeductions <= 0.004
+      !hasOtherDeductions
     ) {
       doc.fillColor('#6b7280').font('Helvetica').fontSize(10).text('No deductions this period.', tableX, y);
       y += 20;
@@ -385,18 +389,11 @@ router.get('/:id/pdf', async (req, res) => {
       y = doc.y + 8;
     }
 
-    if (record.notes) {
-      doc.fillColor('#6b7280').font('Helvetica-Bold').fontSize(8.5).text('NOTES', tableX, y);
-      doc.fillColor('#1a2028').font('Helvetica').fontSize(10).text(record.notes, tableX, y + 14, { width: 495 });
-    }
+    if (record.notes) drawNotes(doc, tableX, y, record.notes);
 
     doc.end();
   } catch (err) {
-    if (!res.headersSent) {
-      res.status(500).json({ message: 'Failed to generate payslip PDF', error: err.message });
-    } else {
-      res.end();
-    }
+    sendError(res, err, 'Failed to generate payslip PDF');
   }
 });
 

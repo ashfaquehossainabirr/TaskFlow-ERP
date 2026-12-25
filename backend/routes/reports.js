@@ -9,7 +9,10 @@ const Invoice = require('../models/Invoice');
 const Expense = require('../models/Expense');
 const Payroll = require('../models/Payroll');
 const { protect, authorize } = require('../middleware/auth');
+const { getTeamMemberIds } = require('../utils/teamAccess');
 
+const { currentMonthKey, monthKeyOf, monthRange, shiftMonth, isPastDay } = require('../utils/dates');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 router.use(authorize('admin', 'manager'));
@@ -31,7 +34,6 @@ const topEntries = (obj, limit) =>
     .sort((a, b) => b.value - a.value)
     .slice(0, limit);
 
-const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const pct = (num, den) => (den > 0 ? Math.round((num / den) * 1000) / 10 : 0);
 
 // One consolidated payload for the Analysis Reports page.
@@ -39,31 +41,30 @@ router.get('/overview', async (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin';
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const thisMonth = currentMonthKey();
+    const { start: monthStart, end: nextMonthStart } = monthRange(thisMonth);
 
     // Last 6 months (oldest first)
     const months = [];
     for (let i = 5; i >= 0; i -= 1) {
-      const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push({
-        key: monthKey(start),
-        label: start.toLocaleDateString('en-US', { month: 'short' }),
-        start,
-        end: new Date(start.getFullYear(), start.getMonth() + 1, 1),
-      });
+      const key = shiftMonth(thisMonth, -i);
+      const { start, end } = monthRange(key);
+      months.push({ key, label: start.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }), start, end });
     }
 
     // Managers only see their own team; admins see everyone.
     const userFilter = isAdmin ? {} : { manager: req.user._id };
 
-    const [projects, tasks, clients, leads, users] = await Promise.all([
+    const [projects, clients, leads, users, teamIds] = await Promise.all([
       Project.find().lean(),
-      Task.find().select('project status priority deadline assignedTo').lean(),
       Client.find().lean(),
       Lead.find().lean(),
       User.find({ isActive: true, ...userFilter }).select('name role department designation').lean(),
+      isAdmin ? Promise.resolve([]) : getTeamMemberIds(req.user._id),
     ]);
+    const tasks = await Task.find(isAdmin ? {} : { assignedTo: { $in: teamIds } })
+      .select('project status priority deadline assignedTo')
+      .lean();
 
     const userIds = users.map((u) => u._id);
     const [attendance, invoices, expenses, payrolls] = await Promise.all([
@@ -72,13 +73,13 @@ router.get('/overview', async (req, res) => {
         .lean(),
       isAdmin ? Invoice.find() : Promise.resolve([]),
       isAdmin ? Expense.find().select('amount category date').lean() : Promise.resolve([]),
-      isAdmin ? Payroll.find({ month: monthKey(now) }) : Promise.resolve([]),
+      isAdmin ? Payroll.find({ month: thisMonth }) : Promise.resolve([]),
     ]);
 
     // ---------- Tasks (shared) ----------
     const tasksByStatus = countBy(tasks, (t) => t.status);
     const tasksByPriority = countBy(tasks, (t) => t.priority);
-    const isOverdueTask = (t) => OPEN_TASK.includes(t.status) && t.deadline && new Date(t.deadline) < now;
+    const isOverdueTask = (t) => OPEN_TASK.includes(t.status) && isPastDay(t.deadline);
     const overdueTasks = tasks.filter(isOverdueTask).length;
 
     // ---------- Projects ----------
@@ -91,7 +92,7 @@ router.get('/overview', async (req, res) => {
       if (t.status === 'cancelled') tasksByProject[key].cancelled += 1;
     });
     const isProjectOverdue = (p) =>
-      p.targetEndDate && new Date(p.targetEndDate) < now && ['planning', 'active', 'on-hold'].includes(p.status);
+      isPastDay(p.targetEndDate) && ['planning', 'active', 'on-hold'].includes(p.status);
 
     let milestonesDone = 0;
     let milestonesTotal = 0;
@@ -135,7 +136,7 @@ router.get('/overview', async (req, res) => {
       if (!invoiceByClient[key]) invoiceByClient[key] = { invoiced: 0, paid: 0, outstanding: 0 };
       if (inv.status === 'paid') invoiceByClient[key].paid += inv.total;
       if (['sent', 'paid', 'overdue'].includes(inv.status)) invoiceByClient[key].invoiced += inv.total;
-      if (['sent', 'overdue'].includes(inv.status)) invoiceByClient[key].outstanding += inv.total;
+      if (Invoice.OUTSTANDING_STATUSES.includes(inv.status)) invoiceByClient[key].outstanding += inv.total;
     });
     const clientRows = clients
       .map((c) => {
@@ -198,15 +199,13 @@ router.get('/overview', async (req, res) => {
     if (isAdmin) {
       const billed = invoices.filter((i) => ['sent', 'paid', 'overdue'].includes(i.status));
       const paidInv = invoices.filter((i) => i.status === 'paid');
-      const outstandingInv = invoices.filter((i) => ['sent', 'overdue'].includes(i.status));
-      const overdueInv = invoices.filter(
-        (i) => i.status === 'overdue' || (i.status === 'sent' && i.dueDate && new Date(i.dueDate) < now)
-      );
+      const outstandingInv = invoices.filter((i) => Invoice.OUTSTANDING_STATUSES.includes(i.status));
+      const overdueInv = invoices.filter((i) => i.isOverdue);
       const sum = (list, pick) => list.reduce((s, i) => s + pick(i), 0);
 
       const series = months.map((m) => {
         const revenue = sum(
-          paidInv.filter((i) => i.paidDate && new Date(i.paidDate) >= m.start && new Date(i.paidDate) < m.end),
+          paidInv.filter((i) => i.paidDate && monthKeyOf(i.paidDate) === m.key),
           (i) => i.total
         );
         const spend = sum(
@@ -244,7 +243,7 @@ router.get('/overview', async (req, res) => {
           .sort((a, b) => b.value - a.value)
           .slice(0, 6),
         payroll: {
-          month: monthKey(now),
+          month: thisMonth,
           employees: payrolls.length,
           total: sum(payrolls, (p) => p.netPay),
           paid: sum(payrolls.filter((p) => p.status === 'paid'), (p) => p.netPay),
@@ -276,7 +275,7 @@ router.get('/overview', async (req, res) => {
         total: clients.length,
         active: clients.filter((c) => c.status === 'active').length,
         inactive: clients.filter((c) => c.status !== 'active').length,
-        newThisMonth: clients.filter((c) => new Date(c.createdAt) >= monthStart).length,
+        newThisMonth: clients.filter((c) => monthKeyOf(c.createdAt) === thisMonth).length,
         byIndustry: topEntries(countBy(clients, (c) => (c.industry || '').trim() || 'Unspecified'), 5),
         top: clientRows,
         leads: {
@@ -294,7 +293,7 @@ router.get('/overview', async (req, res) => {
         byRole: countBy(users, (u) => u.role),
         byDepartment: topEntries(countBy(users, (u) => (u.department || '').trim() || 'Unassigned'), 6),
         attendance: {
-          month: monthKey(now),
+          month: thisMonth,
           counts: attCounts,
           rate: pct(presentMarks, workingMarks),
           marked: attendance.length,
@@ -304,7 +303,7 @@ router.get('/overview', async (req, res) => {
       finance,
     });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to build analysis report', error: err.message });
+    sendError(res, err, 'Failed to build analysis report');
   }
 });
 

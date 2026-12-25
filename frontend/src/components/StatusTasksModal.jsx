@@ -35,7 +35,7 @@ export default function StatusTasksModal({ status, statusLabel, onClose }) {
       cancelled = true;
     };
   }, [status]);
-  
+
   return (
     <Modal title={`${statusLabel} tasks`} onClose={onClose} width={800}>
       {loading && (
@@ -45,16 +45,7 @@ export default function StatusTasksModal({ status, statusLabel, onClose }) {
       )}
 
       {error && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-          }}
-        >
+        <div className="alert alert-error" role="alert">
           {error}
         </div>
       )}

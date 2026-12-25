@@ -9,7 +9,8 @@
     "dev": "nodemon server.js",
     "seed": "node seed.js",
     "migrate:projects": "node scripts/migrateProjectsFromTaskNames.js",
-    "migrate:main-admin": "node scripts/migrateMainAdmin.js"
+    "migrate:main-admin": "node scripts/migrateMainAdmin.js",
+    "migrate:attendance-dates": "node scripts/migrateAttendanceDates.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

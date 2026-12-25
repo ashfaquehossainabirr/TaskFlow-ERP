@@ -1,11 +1,4 @@
-function daysRemaining(deadline) {
-  const now = new Date();
-  const due = new Date(deadline);
-  const msPerDay = 24 * 60 * 60 * 1000;
-  const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfDue = new Date(due.getFullYear(), due.getMonth(), due.getDate());
-  return Math.round((startOfDue - startOfNow) / msPerDay);
-}
+const { daysUntil: daysRemaining, formatDay } = require('./dates');
 function formatDaysRemaining(deadline) {
   const days = daysRemaining(deadline);
   if (days < 0) return `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} overdue`;
@@ -28,9 +21,9 @@ function buildReminderEmail(user, tasks) {
       return `
         <tr>
           <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;">${escapeHtml(t.title)}</td>
-          <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;">${escapeHtml(t.projectName)}</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;">${escapeHtml(t.project?.name || 'No project')}</td>
           <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;">${STATUS_LABELS[t.status] || t.status}</td>
-          <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;">${new Date(t.deadline).toDateString()}</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;">${formatDay(t.deadline)}</td>
           <td style="padding:10px 12px;border-bottom:1px solid #e5e5e5;font-weight:600;color:${isUrgent ? '#c0392b' : '#b8860b'};">${remaining}</td>
         </tr>`;
     })
@@ -62,7 +55,7 @@ function buildReminderEmail(user, tasks) {
     '',
     ...tasks.map(
       (t) =>
-        `- ${t.title} (${t.projectName}) — ${STATUS_LABELS[t.status] || t.status} — due ${new Date(t.deadline).toDateString()} — ${formatDaysRemaining(t.deadline)}`
+        `- ${t.title} (${t.project?.name || 'No project'}) — ${STATUS_LABELS[t.status] || t.status} — due ${formatDay(t.deadline)} — ${formatDaysRemaining(t.deadline)}`
     ),
     '',
     'Log in to TaskFlow to update these tasks.',

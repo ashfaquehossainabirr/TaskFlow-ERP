@@ -3,14 +3,8 @@ import Modal from './Modal';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { PROJECT_STATUS_LABELS } from './ProjectStatusBadge';
 import DatePicker from './DatePicker';
+import { toDayKey } from '../utils/date';
 
-const toDateInputValue = (d) => {
-  if (!d) return '';
-  const date = new Date(d);
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60000);
-  return local.toISOString().slice(0, 10);
-};
 
 export default function ProjectFormModal({ project, onClose, onSaved, onSubmit }) {
   const isEdit = Boolean(project);
@@ -20,8 +14,8 @@ export default function ProjectFormModal({ project, onClose, onSaved, onSubmit }
     description: project?.description || '',
     client: project?.client || '',
     status: project?.status || 'planning',
-    startDate: toDateInputValue(project?.startDate) || '',
-    targetEndDate: toDateInputValue(project?.targetEndDate) || '',
+    startDate: toDayKey(project?.startDate) || '',
+    targetEndDate: toDayKey(project?.targetEndDate) || '',
   });
 
   const [error, setError] = useState('');

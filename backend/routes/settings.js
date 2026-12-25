@@ -2,6 +2,7 @@ const express = require('express');
 const Setting = require('../models/Setting');
 const { protect, authorize } = require('../middleware/auth');
 
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 
@@ -10,7 +11,7 @@ router.get('/brand', async (req, res) => {
   try {
     res.json({ brandName: await Setting.getBrandName() });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch brand name', error: err.message });
+    sendError(res, err, 'Failed to fetch brand name');
   }
 });
 
@@ -21,7 +22,7 @@ router.put('/brand', authorize('admin'), async (req, res) => {
     if (brandName.length > 80) return res.status(400).json({ message: 'Company / brand name must be 80 characters or fewer' });
     res.json({ brandName: await Setting.setBrandName(brandName) });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to update brand name', error: err.message });
+    sendError(res, err, 'Failed to update brand name');
   }
 });
 

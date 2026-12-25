@@ -1,43 +1,39 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import PageShell from '../components/PageShell';
 import ProjectFormModal from '../components/ProjectFormModal';
 import ConfirmModal from '../components/ConfirmModal';
+import SearchInput from '../components/SearchInput';
 import { ProjectStatusBadge } from '../components/ProjectStatusBadge';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
-import useDebounce from '../hooks/useDebounce';
+import useLoader from '../hooks/useLoader';
 import Spinner from '../components/Spinner';
+import { formatDay } from '../utils/date';
+import { toast } from '../utils/toast';
 
 export default function Projects() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user.role === 'admin';
   const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
   const [search, setSearch] = useState('');
   const [confirmDeleteProject, setConfirmDeleteProject] = useState(null);
-  const debouncedSearch = useDebounce(search, 400);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (debouncedSearch) params.search = debouncedSearch;
-      const res = await api.get('/projects', {
-        params,
-      });
-      setProjects(res.data);
-    } finally {
-      setLoading(false);
-    }
+  const query = search.trim();
+
+  const { loading, error, reload } = useLoader(
+    () => api.get('/projects', { params: query ? { search: query } : {} }),
+    (res) => setProjects(res.data),
+    [query]
+  );
+
+  const openForm = (project = null) => {
+    setEditingProject(project);
+    setShowForm(true);
   };
-
-  useEffect(() => {
-    load();
-  }, [debouncedSearch]);
 
   const handleSubmit = async (form, projectId) => {
     if (projectId) {
@@ -47,207 +43,95 @@ export default function Projects() {
     }
   };
 
-  const handleDelete = (project) => setConfirmDeleteProject(project);
-
   const performDelete = async () => {
-    const project = confirmDeleteProject;
-    try {
-      await api.delete(`/projects/${project._id}`);
-      setProjects((list) => list.filter((p) => p._id !== project._id));
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete project');
-    } finally {
-      setConfirmDeleteProject(null);
-    }
+    await api.delete(`/projects/${confirmDeleteProject._id}`);
+    toast.success(`"${confirmDeleteProject.name}" was deleted.`);
+    setConfirmDeleteProject(null);
+    reload();
   };
-  
+
   return (
     <PageShell
       title="Projects"
       subtitle="Every project and its milestones, in one place."
       actions={
         isAdmin && (
-          <button
-            onClick={() => {
-              setEditingProject(null);
-              setShowForm(true);
-            }}
-            style={{
-              background: 'var(--accent-cyan)',
-              color: 'var(--text-on-accent)',
-              border: 'none',
-              borderRadius: 8,
-              padding: '10px 18px',
-              fontSize: 13.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
+          <button type="button" className="btn btn-primary" onClick={() => openForm()}>
             + New project
           </button>
         )
       }
     >
-      <div
-        style={{
-          marginBottom: 16,
-        }}
-      >
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search projects by name…"
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-            minWidth: 260,
-          }}
-        />
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search projects by name…" />
       </div>
 
-      {loading && (
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+          <button type="button" className="btn btn-sm" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {loading && projects.length === 0 && (
         <div style={{ padding: '48px 0' }}>
           <Spinner label="Loading projects…" />
         </div>
       )}
 
-      {!loading && projects.length === 0 && (
-        <div
-          style={{
-            border: '1px dashed var(--border-hairline)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '48px 24px',
-            textAlign: 'center',
-            color: 'var(--text-muted)',
-            fontSize: 14,
-          }}
-        >
-          {search ? (
-            'No projects match your search.'
-          ) : (
-            <>No projects yet.{isAdmin ? ' Create one to start assigning tasks.' : ''}</>
-          )}
+      {!loading && !error && projects.length === 0 && (
+        <div className="empty-state">
+          {query
+            ? `No projects match "${query}".`
+            : `No projects yet.${isAdmin ? ' Create one to start assigning tasks.' : ''}`}
         </div>
       )}
 
-      {!loading && projects.length > 0 && (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-            gap: 16,
-          }}
-        >
+      {projects.length > 0 && (
+        <div className="card-grid" aria-busy={loading}>
           {projects.map((p) => (
             <div key={p._id} onClick={() => navigate(`/projects/${p._id}`)} className="project-card">
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                }}
-              >
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 15.5,
-                    color: 'var(--text-primary)',
-                    minWidth: 0,
-                  }}
+              <div className="project-card-head">
+                <Link
+                  to={`/projects/${p._id}`}
+                  className="project-card-title"
+                  onClick={(e) => e.stopPropagation()}
                 >
                   {p.name}
-                </div>
-                {isAdmin && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 6,
-                      flexShrink: 0,
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      onClick={() => {
-                        setEditingProject(p);
-                        setShowForm(true);
-                      }}
-                      style={iconBtnStyle}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDelete(p)}
-                      style={{
-                        ...iconBtnStyle,
-                        color: 'var(--status-cancelled)',
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                )}
+                </Link>
+                <ProjectStatusBadge status={p.status} />
               </div>
 
-              <ProjectStatusBadge status={p.status} />
+              {p.description && <p className="project-card-text">{p.description}</p>}
 
-              {p.description && (
-                <p
-                  style={{
-                    fontSize: 12.5,
-                    color: 'var(--text-secondary)',
-                    margin: 0,
-                    overflow: 'hidden',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                  }}
-                >
-                  {p.description}
-                </p>
-              )}
-
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 14,
-                  marginTop: 4,
-                  paddingTop: 10,
-                  borderTop: '1px solid var(--border-hairline-soft)',
-                  fontSize: 12,
-                  color: 'var(--text-muted)',
-                }}
-              >
+              <div className="project-card-meta">
                 <span className="mono">
                   {p.milestones?.length || 0} milestone{p.milestones?.length === 1 ? '' : 's'}
                 </span>
+                {p.targetEndDate && <span>Due {formatDay(p.targetEndDate)}</span>}
                 {p.client && <span>{p.client}</span>}
               </div>
+
+              {isAdmin && (
+                <div className="btn-row" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" className="btn btn-sm" onClick={() => openForm(p)}>
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => setConfirmDeleteProject(p)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
-
-      <style>{`
-        .project-card {
-          transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease, box-shadow 0.15s ease;
-        }
-        .project-card:hover {
-          background: var(--bg-panel-raised);
-          border-color: var(--border-hairline);
-        }
-        [data-theme='light'] .project-card:hover {
-          background: var(--bg-panel);
-          border-color: var(--border-hairline);
-          transform: translateY(-2px);
-          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
-        }
-      `}</style>
 
       {showForm && (
         <ProjectFormModal
@@ -255,7 +139,8 @@ export default function Projects() {
           onClose={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
-            load();
+            toast.success(editingProject ? 'Project updated.' : 'Project created.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />
@@ -273,12 +158,3 @@ export default function Projects() {
     </PageShell>
   );
 }
-const iconBtnStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 11.5,
-  cursor: 'pointer',
-};

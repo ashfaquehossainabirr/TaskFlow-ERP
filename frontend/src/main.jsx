@@ -5,7 +5,9 @@ import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { TimerProvider } from './context/TimerContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
+import Toaster from './components/Toaster.jsx';
 import './index.css';
+import './styles/ui.css';
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ThemeProvider>
@@ -13,6 +15,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <AuthProvider>
           <TimerProvider>
             <App />
+            <Toaster />
           </TimerProvider>
         </AuthProvider>
       </BrowserRouter>

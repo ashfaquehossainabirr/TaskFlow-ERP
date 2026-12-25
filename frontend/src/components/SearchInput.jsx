@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Search, X } from 'lucide-react';
 
 // A text input that reports changes to the parent only after the user has
 // stopped typing for `delay` ms. The input itself stays instantly responsive
@@ -29,61 +30,19 @@ export default function SearchInput({
   }, [text, delay]);
 
   return (
-    <div style={{ position: 'relative', maxWidth, width: '100%', ...style }}>
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        style={{
-          position: 'absolute',
-          left: 11,
-          top: '50%',
-          transform: 'translateY(-50%)',
-          color: 'var(--text-muted)',
-          pointerEvents: 'none',
-        }}
-      >
-        <circle cx="11" cy="11" r="7" />
-        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-      </svg>
+    <div className="search-input" style={{ maxWidth, ...style }}>
+      <Search size={15} className="search-input-icon" aria-hidden="true" />
       <input
         type="text"
+        className="field"
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder}
-        style={{
-          width: '100%',
-          background: 'var(--bg-inset)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: 8,
-          padding: '9px 32px 9px 32px',
-          fontSize: 13.5,
-          color: 'var(--text-primary)',
-        }}
+        aria-label={placeholder}
       />
       {text && (
-        <button
-          type="button"
-          onClick={() => setText('')}
-          aria-label="Clear search"
-          style={{
-            position: 'absolute',
-            right: 8,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-muted)',
-            fontSize: 15,
-            lineHeight: 1,
-            cursor: 'pointer',
-            padding: 2,
-          }}
-        >
-          ×
+        <button type="button" className="search-input-clear" onClick={() => setText('')} aria-label="Clear search">
+          <X size={14} />
         </button>
       )}
     </div>

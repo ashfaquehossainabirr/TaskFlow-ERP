@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from './Modal';
-import { secondaryBtn } from './formStyles';
+import { secondaryBtn, errorBanner } from './formStyles';
+import { getErrorMessage } from '../utils/errors';
 
 const dangerBtn = {
   background: 'var(--status-cancelled)',
@@ -23,13 +24,25 @@ export default function ConfirmModal({
   onClose,
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const handleConfirm = async () => {
     setBusy(true);
+    setError('');
     try {
       await onConfirm();
+    } catch (err) {
+      // Stay open and say why, e.g. "This client has 2 invoice(s) on record".
+      if (mounted.current) setError(getErrorMessage(err));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   };
 
@@ -45,6 +58,11 @@ export default function ConfirmModal({
       >
         {message}
       </p>
+      {error && (
+        <div style={errorBanner} role="alert">
+          {error}
+        </div>
+      )}
       <div
         className="confirm-modal-actions"
         style={{

@@ -7,7 +7,7 @@ import Spinner from './Spinner';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { useTimer } from '../context/TimerContext';
-import { daysRemaining } from '../utils/deadline';
+import { daysFromToday, formatDateTime, formatDay, formatTimestamp } from '../utils/date';
 import { formatStopwatch, formatDurationShort } from '../utils/time';
 import { formatMoney, exactMoney } from '../utils/currency';
 
@@ -127,17 +127,9 @@ export default function TaskDetailModal({ taskId, onClose }) {
   const handleDeleteTimeEntry = (entryId) => setConfirmDeleteTimeEntry(entryId);
 
   const performDeleteTimeEntry = async () => {
-    const entryId = confirmDeleteTimeEntry;
-    const prev = timeEntries;
-    setTimeEntries((list) => list.filter((e) => e._id !== entryId));
-    try {
-      await api.delete(`/time-entries/${entryId}`);
-    } catch (err) {
-      setTimeEntries(prev);
-      alert(err.response?.data?.message || 'Failed to delete time entry.');
-    } finally {
-      setConfirmDeleteTimeEntry(null);
-    }
+    await api.delete(`/time-entries/${confirmDeleteTimeEntry}`);
+    setTimeEntries((list) => list.filter((e) => e._id !== confirmDeleteTimeEntry));
+    setConfirmDeleteTimeEntry(null);
   };
 
   const handlePostComment = async (e) => {
@@ -161,396 +153,267 @@ export default function TaskDetailModal({ taskId, onClose }) {
   const handleDeleteComment = (commentId) => setConfirmDeleteComment(commentId);
 
   const performDeleteComment = async () => {
-    const commentId = confirmDeleteComment;
-    const prev = activity;
-    setActivity((list) => list.filter((a) => a._id !== commentId));
-    try {
-      await api.delete(`/tasks/${taskId}/comments/${commentId}`);
-    } catch (err) {
-      setActivity(prev);
-      alert(err.response?.data?.message || 'Failed to delete comment.');
-    } finally {
-      setConfirmDeleteComment(null);
-    }
+    await api.delete(`/tasks/${taskId}/comments/${confirmDeleteComment}`);
+    setActivity((list) => list.filter((a) => a._id !== confirmDeleteComment));
+    setConfirmDeleteComment(null);
   };
-  
+
   return (
     <>
       <Modal title={loading ? 'Loading task…' : task?.title || 'Task details'} onClose={onClose} width={560}>
-      {loading && (
-        <div style={{ padding: '32px 0' }}>
-          <Spinner label="Loading task…" />
-        </div>
-      )}
-
-      {error && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-          }}
-        >
-          {error}
-        </div>
-      )}
-
-      {!loading && task && (
-        <div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              marginBottom: 18,
-              flexWrap: 'wrap',
-            }}
-          >
-            <StatusBadge status={task.status} />
-            <DeadlineChip deadline={task.deadline} status={task.status} />
-            <PriorityPill priority={task.priority} />
+        {loading && (
+          <div style={{ padding: '32px 0' }}>
+            <Spinner label="Loading task…" />
           </div>
+        )}
 
-          {task.description && (
+        {error && (
+          <div className="alert alert-error" role="alert">
+            {error}
+          </div>
+        )}
+
+        {!loading && task && (
+          <div>
             <div
               style={{
-                marginBottom: 20,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                marginBottom: 18,
+                flexWrap: 'wrap',
+              }}
+            >
+              <StatusBadge status={task.status} />
+              <DeadlineChip deadline={task.deadline} status={task.status} />
+              <PriorityPill priority={task.priority} />
+            </div>
+
+            {task.description && (
+              <div
+                style={{
+                  marginBottom: 20,
+                }}
+              >
+                <div
+                  style={{
+                    ...rowLabel,
+                    marginBottom: 6,
+                  }}
+                >
+                  Description
+                </div>
+                <p
+                  style={{
+                    fontSize: 13.5,
+                    color: 'var(--text-primary)',
+                    lineHeight: 1.6,
+                    margin: 0,
+                  }}
+                >
+                  {task.description}
+                </p>
+              </div>
+            )}
+
+            <div
+              style={{
+                marginBottom: 22,
+              }}
+            >
+              <div style={row}>
+                <span style={rowLabel}>Project</span>
+                <span
+                  style={{
+                    ...rowValue,
+                  }}
+                  className="mono"
+                >
+                  {task.project?.name || '—'}
+                </span>
+              </div>
+              {task.projectValue !== null && task.projectValue !== undefined && (
+                <div style={row}>
+                  <span style={rowLabel}>Project value</span>
+                  <span style={rowValue} className="mono" title={exactMoney(task.projectValue)}>
+                    ${formatMoney(task.projectValue)}
+                  </span>
+                </div>
+              )}
+              {task.milestone && (
+                <div style={row}>
+                  <span style={rowLabel}>Milestone</span>
+                  <span style={rowValue}>
+                    {task.project?.milestones?.find((m) => m._id === task.milestone)?.title || '—'}
+                  </span>
+                </div>
+              )}
+              <div style={row}>
+                <span style={rowLabel}>Assigned to</span>
+                <span style={rowValue}>
+                  {task.assignedTo?.name || '—'}
+                  {task.assignedTo?.department ? ` · ${task.assignedTo.department}` : ''}
+                </span>
+              </div>
+              <div style={row}>
+                <span style={rowLabel}>Assignee email</span>
+                <span style={rowValue} className="mono">
+                  {task.assignedTo?.email || '—'}
+                </span>
+              </div>
+              <div style={row}>
+                <span style={rowLabel}>Created by</span>
+                <span style={rowValue}>{task.createdBy?.name || '—'}</span>
+              </div>
+              <div style={row}>
+                <span style={rowLabel}>Deadline</span>
+                <span style={rowValue}>
+                  {formatDay(task.deadline, {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                  {' · '}
+                  {formatDaysAbsolute(task.deadline)}
+                </span>
+              </div>
+              <div style={row}>
+                <span style={rowLabel}>Created</span>
+                <span style={rowValue}>{formatTimestamp(task.createdAt)}</span>
+              </div>
+              <div
+                style={{
+                  ...row,
+                  borderBottom: 'none',
+                }}
+              >
+                <span style={rowLabel}>Last updated</span>
+                <span style={rowValue}>{formatDateTime(task.updatedAt)}</span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginBottom: 22,
               }}
             >
               <div
                 style={{
                   ...rowLabel,
-                  marginBottom: 6,
-                }}
-              >
-                Description
-              </div>
-              <p
-                style={{
-                  fontSize: 13.5,
-                  color: 'var(--text-primary)',
-                  lineHeight: 1.6,
-                  margin: 0,
-                }}
-              >
-                {task.description}
-              </p>
-            </div>
-          )}
-
-          <div
-            style={{
-              marginBottom: 22,
-            }}
-          >
-            <div style={row}>
-              <span style={rowLabel}>Project</span>
-              <span
-                style={{
-                  ...rowValue,
-                }}
-                className="mono"
-              >
-                {task.project?.name || '—'}
-              </span>
-            </div>
-            {task.projectValue !== null && task.projectValue !== undefined && (
-              <div style={row}>
-                <span style={rowLabel}>Project value</span>
-                <span style={rowValue} className="mono" title={exactMoney(task.projectValue)}>
-                  ${formatMoney(task.projectValue)}
-                </span>
-              </div>
-            )}
-            {task.milestone && (
-              <div style={row}>
-                <span style={rowLabel}>Milestone</span>
-                <span style={rowValue}>
-                  {task.project?.milestones?.find((m) => m._id === task.milestone)?.title || '—'}
-                </span>
-              </div>
-            )}
-            <div style={row}>
-              <span style={rowLabel}>Assigned to</span>
-              <span style={rowValue}>
-                {task.assignedTo?.name || '—'}
-                {task.assignedTo?.department ? ` · ${task.assignedTo.department}` : ''}
-              </span>
-            </div>
-            <div style={row}>
-              <span style={rowLabel}>Assignee email</span>
-              <span style={rowValue} className="mono">
-                {task.assignedTo?.email || '—'}
-              </span>
-            </div>
-            <div style={row}>
-              <span style={rowLabel}>Created by</span>
-              <span style={rowValue}>{task.createdBy?.name || '—'}</span>
-            </div>
-            <div style={row}>
-              <span style={rowLabel}>Deadline</span>
-              <span style={rowValue}>
-                {new Date(task.deadline).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                })}
-                {' · '}
-                {formatDaysAbsolute(task.deadline)}
-              </span>
-            </div>
-            <div style={row}>
-              <span style={rowLabel}>Created</span>
-              <span style={rowValue}>{new Date(task.createdAt).toLocaleDateString()}</span>
-            </div>
-            <div
-              style={{
-                ...row,
-                borderBottom: 'none',
-              }}
-            >
-              <span style={rowLabel}>Last updated</span>
-              <span style={rowValue}>{new Date(task.updatedAt).toLocaleString()}</span>
-            </div>
-          </div>
-
-          <div
-            style={{
-              marginBottom: 22,
-            }}
-          >
-            <div
-              style={{
-                ...rowLabel,
-                marginBottom: 10,
-              }}
-            >
-              Time tracking
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 10,
-                flexWrap: 'wrap',
-                gap: 10,
-              }}
-            >
-              <span
-                className="mono"
-                style={{
-                  fontSize: 22,
-                  fontWeight: 700,
-                  color: isThisTaskActive ? 'var(--accent-cyan)' : 'var(--text-primary)',
-                }}
-              >
-                {formatStopwatch(totalSeconds)}
-              </span>
-              {isThisTaskActive ? (
-                <button
-                  onClick={handleStopTimer}
-                  disabled={timerBusy}
-                  style={{
-                    background: 'var(--status-cancelled)',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: 8,
-                    padding: '8px 16px',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: timerBusy ? 'default' : 'pointer',
-                    opacity: timerBusy ? 0.6 : 1,
-                  }}
-                >
-                  {timerBusy ? 'Stopping…' : 'Stop timer'}
-                </button>
-              ) : (
-                <button
-                  onClick={handleStartTimer}
-                  disabled={timerBusy || isOtherTaskActive}
-                  title={isOtherTaskActive ? 'Stop your other running timer first' : undefined}
-                  style={{
-                    background: isOtherTaskActive ? 'var(--bg-inset)' : 'var(--accent-cyan)',
-                    color: isOtherTaskActive ? 'var(--text-muted)' : 'var(--text-on-accent)',
-                    border: isOtherTaskActive ? '1px solid var(--border-hairline)' : 'none',
-                    borderRadius: 8,
-                    padding: '8px 16px',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: timerBusy || isOtherTaskActive ? 'default' : 'pointer',
-                  }}
-                >
-                  {isOtherTaskActive ? 'Timer running elsewhere' : timerBusy ? 'Starting…' : 'Start timer'}
-                </button>
-              )}
-            </div>
-
-            {timeError && (
-              <div
-                style={{
-                  background: 'rgba(239, 100, 97, 0.1)',
-                  border: '1px solid rgba(239, 100, 97, 0.35)',
-                  color: 'var(--text-error)',
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  fontSize: 12.5,
                   marginBottom: 10,
                 }}
               >
-                {timeError}
+                Time tracking
               </div>
-            )}
-
-            {timeEntries.filter((e) => e.endTime).length > 0 && (
               <div
                 style={{
                   display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                {timeEntries
-                  .filter((e) => e.endTime)
-                  .map((e) => (
-                    <div
-                      key={e._id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: 12,
-                        color: 'var(--text-secondary)',
-                        gap: 8,
-                      }}
-                    >
-                      <span
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {e.user?.name || 'Someone'} · {new Date(e.startTime).toLocaleDateString()}
-                      </span>
-                      <span
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          flexShrink: 0,
-                        }}
-                      >
-                        <span className="mono">{formatDurationShort(e.durationSeconds)}</span>
-                        {(user.role === 'admin' || String(e.user?._id) === String(user._id)) && (
-                          <button
-                            onClick={() => handleDeleteTimeEntry(e._id)}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: 'var(--status-cancelled)',
-                              fontSize: 11,
-                              cursor: 'pointer',
-                              padding: 0,
-                            }}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-
-          <div>
-            <div
-              style={{
-                ...rowLabel,
-                marginBottom: 10,
-              }}
-            >
-              Activity &amp; comments
-            </div>
-
-            {activityLoading && (
-              <div style={{ padding: '8px 0' }}>
-                <Spinner size="sm" inline label="Loading activity…" />
-              </div>
-            )}
-
-            {!activityLoading && activity.length === 0 && (
-              <div
-                style={{
-                  fontSize: 12.5,
-                  color: 'var(--text-muted)',
-                }}
-              >
-                No activity yet.
-              </div>
-            )}
-
-            {!activityLoading && activity.length > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 10,
+                  flexWrap: 'wrap',
                   gap: 10,
-                  marginBottom: 16,
                 }}
               >
-                {activity.map((a) =>
-                  a.type === 'comment' ? (
-                    <div
-                      key={a._id}
-                      style={{
-                        background: 'var(--bg-inset)',
-                        border: '1px solid var(--border-hairline-soft)',
-                        borderRadius: 10,
-                        padding: '10px 12px',
-                      }}
-                    >
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 700,
+                    color: isThisTaskActive ? 'var(--accent-cyan)' : 'var(--text-primary)',
+                  }}
+                >
+                  {formatStopwatch(totalSeconds)}
+                </span>
+                {isThisTaskActive ? (
+                  <button
+                    onClick={handleStopTimer}
+                    disabled={timerBusy}
+                    style={{
+                      background: 'var(--status-cancelled)',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: 8,
+                      padding: '8px 16px',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: timerBusy ? 'default' : 'pointer',
+                      opacity: timerBusy ? 0.6 : 1,
+                    }}
+                  >
+                    {timerBusy ? 'Stopping…' : 'Stop timer'}
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleStartTimer}
+                    disabled={timerBusy || isOtherTaskActive}
+                    title={isOtherTaskActive ? 'Stop your other running timer first' : undefined}
+                    style={{
+                      background: isOtherTaskActive ? 'var(--bg-inset)' : 'var(--accent-cyan)',
+                      color: isOtherTaskActive ? 'var(--text-muted)' : 'var(--text-on-accent)',
+                      border: isOtherTaskActive ? '1px solid var(--border-hairline)' : 'none',
+                      borderRadius: 8,
+                      padding: '8px 16px',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: timerBusy || isOtherTaskActive ? 'default' : 'pointer',
+                    }}
+                  >
+                    {isOtherTaskActive ? 'Timer running elsewhere' : timerBusy ? 'Starting…' : 'Start timer'}
+                  </button>
+                )}
+              </div>
+
+              {timeError && (
+                <div className="alert alert-error" role="alert">
+                  {timeError}
+                </div>
+              )}
+
+              {timeEntries.filter((e) => e.endTime).length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  {timeEntries
+                    .filter((e) => e.endTime)
+                    .map((e) => (
                       <div
+                        key={e._id}
                         style={{
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          marginBottom: 4,
+                          fontSize: 12,
+                          color: 'var(--text-secondary)',
+                          gap: 8,
                         }}
                       >
                         <span
                           style={{
-                            fontSize: 12.5,
-                            fontWeight: 700,
-                            color: 'var(--text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
                           }}
                         >
-                          {a.user?.name || 'Unknown'}
+                          {e.user?.name || 'Someone'} · {formatTimestamp(e.startTime)}
                         </span>
-                        <div
+                        <span
                           style={{
                             display: 'flex',
                             alignItems: 'center',
                             gap: 8,
+                            flexShrink: 0,
                           }}
                         >
-                          <span
-                            className="mono"
-                            style={{
-                              fontSize: 11,
-                              color: 'var(--text-muted)',
-                            }}
-                          >
-                            {new Date(a.createdAt).toLocaleString()}
-                          </span>
-                          {(user.role === 'admin' || String(a.user?._id) === String(user._id)) && (
+                          <span className="mono">{formatDurationShort(e.durationSeconds)}</span>
+                          {(user.role === 'admin' || String(e.user?._id) === String(user._id)) && (
                             <button
-                              onClick={() => handleDeleteComment(a._id)}
+                              onClick={() => handleDeleteTimeEntry(e._id)}
                               style={{
                                 background: 'transparent',
                                 border: 'none',
@@ -563,130 +426,222 @@ export default function TaskDetailModal({ taskId, onClose }) {
                               Delete
                             </button>
                           )}
-                        </div>
+                        </span>
                       </div>
-                      <div
-                        style={{
-                          fontSize: 13,
-                          color: 'var(--text-primary)',
-                          lineHeight: 1.5,
-                        }}
-                      >
-                        {a.text}
-                      </div>
-                    </div>
-                  ) : (
-                    <div
-                      key={a._id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          background: 'var(--accent-cyan)',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span
-                        style={{
-                          fontSize: 12.5,
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <strong
-                          style={{
-                            color: 'var(--text-primary)',
-                          }}
-                        >
-                          {a.user?.name || 'Someone'}
-                        </strong>{' '}
-                        {a.message}
-                      </span>
-                      <span
-                        className="mono"
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--text-muted)',
-                          marginLeft: 'auto',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {new Date(a.createdAt).toLocaleString()}
-                      </span>
-                    </div>
-                  )
-                )}
-              </div>
-            )}
-
-            <form onSubmit={handlePostComment}>
-              {commentError && (
-                <div
-                  style={{
-                    background: 'rgba(239, 100, 97, 0.1)',
-                    border: '1px solid rgba(239, 100, 97, 0.35)',
-                    color: 'var(--text-error)',
-                    padding: '8px 10px',
-                    borderRadius: 8,
-                    fontSize: 12.5,
-                    marginBottom: 10,
-                  }}
-                >
-                  {commentError}
+                    ))}
                 </div>
               )}
-              <textarea
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                placeholder="Add a comment…"
-                style={{
-                  width: '100%',
-                  minHeight: 56,
-                  resize: 'vertical',
-                  background: 'var(--bg-inset)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: 8,
-                  padding: '9px 11px',
-                  fontSize: 13,
-                  color: 'var(--text-primary)',
-                  fontFamily: 'inherit',
-                }}
-              />
+            </div>
+
+            <div>
               <div
                 style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  marginTop: 8,
+                  ...rowLabel,
+                  marginBottom: 10,
                 }}
               >
-                <button
-                  type="submit"
-                  disabled={posting || !commentText.trim()}
+                Activity &amp; comments
+              </div>
+
+              {activityLoading && (
+                <div style={{ padding: '8px 0' }}>
+                  <Spinner size="sm" inline label="Loading activity…" />
+                </div>
+              )}
+
+              {!activityLoading && activity.length === 0 && (
+                <div
                   style={{
-                    background: 'var(--accent-cyan)',
-                    color: 'var(--text-on-accent)',
-                    border: 'none',
-                    borderRadius: 8,
-                    padding: '8px 16px',
                     fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: posting ? 'default' : 'pointer',
-                    opacity: posting || !commentText.trim() ? 0.6 : 1,
+                    color: 'var(--text-muted)',
                   }}
                 >
-                  {posting ? 'Posting…' : 'Post comment'}
-                </button>
-              </div>
-            </form>
+                  No activity yet.
+                </div>
+              )}
+
+              {!activityLoading && activity.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    marginBottom: 16,
+                  }}
+                >
+                  {activity.map((a) =>
+                    a.type === 'comment' ? (
+                      <div
+                        key={a._id}
+                        style={{
+                          background: 'var(--bg-inset)',
+                          border: '1px solid var(--border-hairline-soft)',
+                          borderRadius: 10,
+                          padding: '10px 12px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: 4,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {a.user?.name || 'Unknown'}
+                          </span>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                            }}
+                          >
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 11,
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              {formatDateTime(a.createdAt)}
+                            </span>
+                            {(user.role === 'admin' || String(a.user?._id) === String(user._id)) && (
+                              <button
+                                onClick={() => handleDeleteComment(a._id)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: 'var(--status-cancelled)',
+                                  fontSize: 11,
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                }}
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: 'var(--text-primary)',
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          {a.text}
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        key={a._id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            background: 'var(--accent-cyan)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontSize: 12.5,
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          <strong
+                            style={{
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {a.user?.name || 'Someone'}
+                          </strong>{' '}
+                          {a.message}
+                        </span>
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                            marginLeft: 'auto',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {formatDateTime(a.createdAt)}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
+              <form onSubmit={handlePostComment}>
+                {commentError && (
+                  <div className="alert alert-error" role="alert">
+                    {commentError}
+                  </div>
+                )}
+                <textarea
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="Add a comment…"
+                  style={{
+                    width: '100%',
+                    minHeight: 56,
+                    resize: 'vertical',
+                    background: 'var(--bg-inset)',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 8,
+                    padding: '9px 11px',
+                    fontSize: 13,
+                    color: 'var(--text-primary)',
+                    fontFamily: 'inherit',
+                  }}
+                />
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    marginTop: 8,
+                  }}
+                >
+                  <button
+                    type="submit"
+                    disabled={posting || !commentText.trim()}
+                    style={{
+                      background: 'var(--accent-cyan)',
+                      color: 'var(--text-on-accent)',
+                      border: 'none',
+                      borderRadius: 8,
+                      padding: '8px 16px',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: posting ? 'default' : 'pointer',
+                      opacity: posting || !commentText.trim() ? 0.6 : 1,
+                    }}
+                  >
+                    {posting ? 'Posting…' : 'Post comment'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        )}
       </Modal>
 
       {confirmDeleteTimeEntry && (
@@ -712,7 +667,7 @@ export default function TaskDetailModal({ taskId, onClose }) {
   );
 }
 function formatDaysAbsolute(deadline) {
-  const days = daysRemaining(deadline);
+  const days = daysFromToday(deadline);
   if (days < 0) return `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} overdue`;
   if (days === 0) return 'Due today';
   return `${days} day${days === 1 ? '' : 's'} remaining`;

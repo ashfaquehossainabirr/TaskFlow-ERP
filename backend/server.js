@@ -23,6 +23,8 @@ const kpiRoutes = require('./routes/kpi');
 const settingsRoutes = require('./routes/settings');
 const reportsRoutes = require('./routes/reports');
 const app = express();
+// Parse ?a[b]=c as a plain string key, so query values can never become MongoDB operators.
+app.set('query parser', 'simple');
 connectDB();
 const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map((o) => o.trim());
 app.use(

@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
 import Spinner from '../components/Spinner';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
-import { ATTENDANCE_STATUS_LABELS, ATTENDANCE_STATUS_COLORS, ATTENDANCE_NA_LABEL, ATTENDANCE_NA_COLOR, pillStyle } from '../erp/badges';
+import useLoader from '../hooks/useLoader';
+import { toDayKey } from '../utils/date';
+import {
+  ATTENDANCE_STATUS_LABELS,
+  ATTENDANCE_STATUS_COLORS,
+  ATTENDANCE_NA_LABEL,
+  ATTENDANCE_NA_COLOR,
+  pillStyle,
+} from '../erp/badges';
 
 const ATTENDANCE_STATUS_SHORT = {
   present: 'P',
@@ -28,8 +36,6 @@ export default function MyAttendance() {
   const today = new Date();
   const [view, setView] = useState({ year: today.getFullYear(), month: today.getMonth() });
   const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
 
   const monthStr = `${view.year}-${pad2(view.month + 1)}`;
   const isCurrentMonth = view.year === today.getFullYear() && view.month === today.getMonth();
@@ -40,31 +46,24 @@ export default function MyAttendance() {
   const monthsAhead = (view.year - today.getFullYear()) * 12 + (view.month - today.getMonth());
   const atMaxFutureMonth = monthsAhead >= MAX_FUTURE_MONTHS;
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError('');
-    api
-      .get('/attendance', { params: { employee: user._id, month: monthStr } })
-      .then((res) => {
-        if (!cancelled) setRecords(res.data);
-      })
-      .catch(() => {
-        if (!cancelled) setError('Could not load your attendance for this month.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [monthStr, user._id]);
+  const { loading, error, reload } = useLoader(
+    () => api.get('/attendance', { params: { employee: user._id, month: monthStr } }),
+    (res) => setRecords(res.data),
+    [monthStr, user._id]
+  );
+
+  // Loaded on its own so the banner stays right while another month is open.
+  const [todayStatus, setTodayStatus] = useState('');
+  useLoader(
+    () => api.get('/attendance', { params: { employee: user._id, date: todayKey } }),
+    (res) => setTodayStatus(res.data[0]?.status || ''),
+    [user._id, todayKey]
+  );
 
   const recordsByDate = useMemo(() => {
     const map = {};
     records.forEach((r) => {
-      map[new Date(r.date).toISOString().slice(0, 10)] = r;
+      map[toDayKey(r.date)] = r;
     });
     return map;
   }, [records]);
@@ -78,8 +77,11 @@ export default function MyAttendance() {
     return counts;
   }, [records]);
 
-  const markedDays = records.length;
-  const presentRate = markedDays > 0 ? Math.round(((summary.present + summary['half-day'] * 0.5) / markedDays) * 100) : null;
+  // Late still counts as attended, half a day counts as half, and approved leave
+  // or holidays are not working days at all.
+  const workingDays = summary.present + summary.late + summary['half-day'] + summary.absent;
+  const attendedDays = summary.present + summary.late + summary['half-day'] * 0.5;
+  const presentRate = workingDays > 0 ? Math.round((attendedDays / workingDays) * 100) : null;
 
   const calendarCells = useMemo(() => {
     const first = startOfMonth(view);
@@ -101,7 +103,6 @@ export default function MyAttendance() {
   }, [view, recordsByDate, todayKey]);
 
   const monthLabel = startOfMonth(view).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  const todayRecord = recordsByDate[todayKey];
 
   const goPrev = () => {
     setView((v) => {
@@ -147,26 +148,23 @@ export default function MyAttendance() {
       }
     >
       {error && (
-        <div
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '10px 14px',
-            fontSize: 13,
-            marginBottom: 16,
-            color: 'var(--text-secondary)',
-          }}
-        >
+        <div className="alert alert-error" role="alert">
           {error}
+          <button type="button" className="btn btn-sm" onClick={reload}>
+            Try again
+          </button>
         </div>
       )}
 
       {/* Today banner */}
       <div className="ma-today-banner">
-        <span className="ma-today-label">Today · {today.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
-        {todayRecord ? (
-          <span style={pillStyle(ATTENDANCE_STATUS_COLORS[todayRecord.status])}>{ATTENDANCE_STATUS_LABELS[todayRecord.status]}</span>
+        <span className="ma-today-label">
+          Today · {today.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+        </span>
+        {todayStatus ? (
+          <span style={pillStyle(ATTENDANCE_STATUS_COLORS[todayStatus])}>
+            {ATTENDANCE_STATUS_LABELS[todayStatus]}
+          </span>
         ) : (
           <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>Not marked yet</span>
         )}
@@ -183,7 +181,7 @@ export default function MyAttendance() {
           </div>
         ))}
         <div className="ma-stat-card">
-          <div className="ma-stat-label">Attendance rate</div>
+          <div className="ma-stat-label">Rate</div>
           <div className="mono ma-stat-value" style={{ color: 'var(--accent-cyan)' }}>
             {loading || presentRate === null ? '–' : `${presentRate}%`}
           </div>
@@ -236,9 +234,13 @@ export default function MyAttendance() {
                       <span
                         className="ma-day-status"
                         style={{
-                          color: cell.record ? ATTENDANCE_STATUS_COLORS[cell.record.status] : ATTENDANCE_NA_COLOR,
+                          color: cell.record
+                            ? ATTENDANCE_STATUS_COLORS[cell.record.status]
+                            : ATTENDANCE_NA_COLOR,
                         }}
-                        title={cell.record ? ATTENDANCE_STATUS_LABELS[cell.record.status] : ATTENDANCE_NA_LABEL}
+                        title={
+                          cell.record ? ATTENDANCE_STATUS_LABELS[cell.record.status] : ATTENDANCE_NA_LABEL
+                        }
                       >
                         <span className="ma-day-status-full">
                           {cell.record ? ATTENDANCE_STATUS_LABELS[cell.record.status] : ATTENDANCE_NA_LABEL}
@@ -388,7 +390,7 @@ export default function MyAttendance() {
 
         .ma-weekday-row {
           display: grid;
-          grid-template-columns: repeat(7, 1fr);
+          grid-template-columns: repeat(7, minmax(0, 1fr));
           gap: 6px;
           margin-bottom: 6px;
         }
@@ -406,7 +408,7 @@ export default function MyAttendance() {
         }
         .ma-calendar-grid {
           display: grid;
-          grid-template-columns: repeat(7, 1fr);
+          grid-template-columns: repeat(7, minmax(0, 1fr));
           gap: 6px;
         }
         .ma-day-cell {
@@ -439,7 +441,7 @@ export default function MyAttendance() {
         }
         .ma-day-status {
           align-self: center;
-          font-size: 9.5px;
+          font-size: 11px;
           font-weight: 700;
           text-transform: uppercase;
           letter-spacing: 0.03em;
@@ -468,7 +470,7 @@ export default function MyAttendance() {
             padding: 8px;
           }
           .ma-day-status {
-            font-size: 10.5px;
+            font-size: 11.5px;
           }
         }
 
@@ -504,7 +506,7 @@ export default function MyAttendance() {
             font-size: 12px;
           }
           .ma-day-status {
-            font-size: 9.5px;
+            font-size: 11px;
           }
         }
         @media (max-width: 768px) {
@@ -513,7 +515,7 @@ export default function MyAttendance() {
           }
         }
 
-        /* ===== Mobile (401px–560px) ===== */
+        /* ===== Mobile (<= 560px) ===== */
         @media (max-width: 560px) {
           .ma-today-banner {
             padding: 12px 14px;
@@ -540,29 +542,13 @@ export default function MyAttendance() {
             padding: 4px;
             border-radius: 6px;
             aspect-ratio: auto;
-            min-height: 46px;
+            min-height: 50px;
           }
           .ma-day-number {
-            font-size: 10.5px;
+            font-size: 12px;
           }
           .ma-day-status {
-            font-size: 8px;
-          }
-          .ma-legend {
-            gap: 8px;
-          }
-          .ma-legend-item {
-            font-size: 10.5px;
-          }
-        }
-
-        /* ===== Small mobile (<= 400px) ===== */
-        @media (max-width: 400px) {
-          .ma-day-cell {
-            min-height: 40px;
-          }
-          .ma-day-number {
-            font-size: 9.5px;
+            font-size: 12px;
           }
           .ma-day-status-full {
             display: none;
@@ -570,28 +556,14 @@ export default function MyAttendance() {
           .ma-day-status-short {
             display: inline;
           }
-          .ma-day-status {
-            font-size: 9px;
-          }
-          .ma-stats-grid {
-            grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+          .ma-legend {
             gap: 8px;
+          }
+          .ma-legend-item {
+            font-size: 11.5px;
           }
         }
 
-        /* ===== Extra-small mobile (<= 340px) ===== */
-        @media (max-width: 340px) {
-          .ma-day-cell {
-            min-height: 36px;
-            padding: 3px;
-          }
-          .ma-day-number {
-            font-size: 9px;
-          }
-          .ma-day-status {
-            font-size: 8.5px;
-          }
-        }
       `}</style>
     </PageShell>
   );

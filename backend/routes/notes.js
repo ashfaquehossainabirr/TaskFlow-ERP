@@ -1,6 +1,8 @@
 const express = require('express');
 const Note = require('../models/Note');
 const { protect } = require('../middleware/auth');
+const { escapeRegex } = require('../utils/escapeRegex');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 router.get('/', async (req, res) => {
@@ -10,7 +12,7 @@ router.get('/', async (req, res) => {
       owner: req.user._id,
     };
     if (search) {
-      const regex = new RegExp(search.trim(), 'i');
+      const regex = new RegExp(escapeRegex(search.trim()), 'i');
       query.$or = [
         {
           title: regex,
@@ -26,10 +28,7 @@ router.get('/', async (req, res) => {
     });
     res.json(notes);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch notes',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch notes');
   }
 });
 router.get('/:id', async (req, res) => {
@@ -44,16 +43,13 @@ router.get('/:id', async (req, res) => {
       });
     res.json(note);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch note',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch note');
   }
 });
 router.post('/', async (req, res) => {
   try {
     const { title, content, color, pinned } = req.body;
-    if (!title || !title.trim()) {
+    if (typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({
         message: 'Title is required',
       });
@@ -67,10 +63,7 @@ router.post('/', async (req, res) => {
     });
     res.status(201).json(note);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to create note',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to create note');
   }
 });
 router.put('/:id', async (req, res) => {
@@ -85,7 +78,7 @@ router.put('/:id', async (req, res) => {
       });
     const { title, content, color, pinned } = req.body;
     if (title !== undefined) {
-      if (!title.trim())
+      if (typeof title !== 'string' || !title.trim())
         return res.status(400).json({
           message: 'Title is required',
         });
@@ -97,10 +90,7 @@ router.put('/:id', async (req, res) => {
     await note.save();
     res.json(note);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to update note',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to update note');
   }
 });
 router.delete('/:id', async (req, res) => {
@@ -118,10 +108,7 @@ router.delete('/:id', async (req, res) => {
       message: 'Note deleted successfully',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete note',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete note');
   }
 });
 module.exports = router;

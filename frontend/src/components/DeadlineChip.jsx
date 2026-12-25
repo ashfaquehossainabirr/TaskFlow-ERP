@@ -1,4 +1,5 @@
 import { formatDaysRemaining, urgencyLevel } from '../utils/deadline';
+import { formatDay } from '../utils/date';
 
 const STYLES = {
   overdue: {
@@ -37,7 +38,7 @@ export default function DeadlineChip({ deadline, status }) {
   const level = urgencyLevel(deadline, status);
   const s = STYLES[level];
   
-  const dateLabel = new Date(deadline).toLocaleDateString(undefined, {
+  const dateLabel = formatDay(deadline, {
     month: 'short',
     day: 'numeric',
   });
@@ -57,6 +58,7 @@ export default function DeadlineChip({ deadline, status }) {
         background: s.bg,
         border: `1px solid ${s.border}`,
         position: 'relative',
+        whiteSpace: 'nowrap',
       }}
       title={`Deadline: ${dateLabel}`}
     >

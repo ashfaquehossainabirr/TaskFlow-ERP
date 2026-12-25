@@ -160,11 +160,16 @@ button:disabled {
   background: var(--text-muted);
 }
 
+/* Keyboard users need to see where they are. */
 button:focus-visible,
-input:focus-visible,
 select:focus-visible,
-textarea:focus-visible,
-a:focus-visible {
+a:focus-visible,
+[tabindex='0']:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible {
   outline: none;
 }
 

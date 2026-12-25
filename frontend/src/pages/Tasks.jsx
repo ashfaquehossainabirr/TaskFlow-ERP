@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import PageShell from '../components/PageShell';
 import TaskTable from '../components/TaskTable';
 import TaskFormModal from '../components/TaskFormModal';
@@ -6,10 +6,12 @@ import TaskDetailModal from '../components/TaskDetailModal';
 import ConfirmModal from '../components/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
-import { STATUS_LABELS } from '../utils/deadline';
+import { STATUS_LABELS, STATUS_ORDER } from '../utils/deadline';
 import { canManageTasks } from '../utils/roles';
-import useDebounce from '../hooks/useDebounce';
-import Spinner from '../components/Spinner';
+import useLoader from '../hooks/useLoader';
+import SearchInput from '../components/SearchInput';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 
 export default function Tasks() {
   const { user } = useAuth();
@@ -17,78 +19,49 @@ export default function Tasks() {
   const [tasks, setTasks] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 400);
   const [showForm, setShowForm] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [detailTaskId, setDetailTaskId] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
   const [confirmDeleteTask, setConfirmDeleteTask] = useState(null);
 
-  const loadTasks = async () => {
-    setLoading(true);
-    try {
+  const { loading, error, reload } = useLoader(
+    () => {
       const params = {};
       if (statusFilter) params.status = statusFilter;
       if (projectFilter) params.project = projectFilter;
-      if (debouncedSearch) params.search = debouncedSearch;
-      const res = await api.get('/tasks', {
-        params,
-      });
-      setTasks(res.data);
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (search.trim()) params.search = search.trim();
+      return api.get('/tasks', { params });
+    },
+    (res) => setTasks(res.data),
+    [statusFilter, projectFilter, search]
+  );
 
-  const loadEmployees = async () => {
-    if (!isManager) return;
-    const res = await api.get('/users', {
-      params: {
-        role: 'employee',
-      },
-    });
-    setEmployees(res.data);
-  };
-
-  const loadProjects = async () => {
-    const res = await api.get('/projects');
-    setProjects(res.data);
-  };
-
-  useEffect(() => {
-    loadEmployees();
-    loadProjects();
-  }, []);
-
-  useEffect(() => {
-    loadTasks();
-  }, [statusFilter, projectFilter, debouncedSearch]);
+  // Choices for the filters and the task form.
+  useLoader(
+    () =>
+      Promise.all([
+        api.get('/projects'),
+        isManager ? api.get('/users', { params: { role: 'employee' } }) : Promise.resolve({ data: [] }),
+      ]),
+    ([projectsRes, employeesRes]) => {
+      setProjects(projectsRes.data);
+      setEmployees(employeesRes.data);
+    },
+    [isManager]
+  );
 
   const handleStatusChange = async (task, status) => {
-    const prev = tasks;
-
-    setTasks((ts) =>
-      ts.map((t) =>
-        t._id === task._id
-          ? {
-              ...t,
-              status,
-            }
-          : t
-      )
-    );
-
+    const setStatus = (value) =>
+      setTasks((list) => list.map((t) => (t._id === task._id ? { ...t, status: value } : t)));
+    setStatus(status);
     try {
-      await api.patch(`/tasks/${task._id}/status`, {
-        status,
-      });
+      await api.patch(`/tasks/${task._id}/status`, { status });
     } catch (err) {
-      setTasks(prev);
-      alert(err.response?.data?.message || 'Failed to update status');
+      setStatus(task.status);
+      toast.error(getErrorMessage(err, 'Failed to update status'));
     }
   };
 
@@ -100,30 +73,11 @@ export default function Tasks() {
     }
   };
 
-  const handleDelete = (task) => setConfirmDeleteTask(task);
-
   const performDelete = async () => {
-    const task = confirmDeleteTask;
-
-    setDeletingId(task._id);
-    
-    try {
-      await api.delete(`/tasks/${task._id}`);
-      setTasks((ts) => ts.filter((t) => t._id !== task._id));
-    } catch (err) {
-      const stillExists = await api
-        .get(`/tasks/${task._id}`)
-        .then(() => true)
-        .catch((checkErr) => checkErr.response?.status !== 404);
-      if (stillExists) {
-        alert(err.response?.data?.message || 'Failed to delete task');
-      } else {
-        setTasks((ts) => ts.filter((t) => t._id !== task._id));
-      }
-    } finally {
-      setDeletingId(null);
-      setConfirmDeleteTask(null);
-    }
+    await api.delete(`/tasks/${confirmDeleteTask._id}`);
+    setTasks((list) => list.filter((t) => t._id !== confirmDeleteTask._id));
+    toast.success(`"${confirmDeleteTask.title}" was deleted.`);
+    setConfirmDeleteTask(null);
   };
 
   return (
@@ -141,58 +95,21 @@ export default function Tasks() {
               setEditingTask(null);
               setShowForm(true);
             }}
-            style={{
-              background: 'var(--accent-cyan)',
-              color: 'var(--text-on-accent)',
-              border: 'none',
-              borderRadius: 8,
-              padding: '10px 18px',
-              fontSize: 13.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
+            type="button"
+            className="btn btn-primary"
           >
             + New task
           </button>
         )
       }
     >
-      <div
-        style={{
-          display: 'flex',
-          gap: 10,
-          marginBottom: 20,
-          flexWrap: 'wrap',
-        }}
-      >
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search tasks by title…"
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-            minWidth: 220,
-            flex: '1 1 220px',
-          }}
-        />
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search tasks by title…" />
         <select
+          className="field"
           value={projectFilter}
           onChange={(e) => setProjectFilter(e.target.value)}
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-            minWidth: 200,
-          }}
+          aria-label="Filter by project"
         >
           <option value="">All projects</option>
           {projects.map((p) => (
@@ -202,19 +119,13 @@ export default function Tasks() {
           ))}
         </select>
         <select
+          className="field"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '9px 12px',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-          }}
+          aria-label="Filter by status"
         >
           <option value="">All statuses</option>
-          {Object.keys(STATUS_LABELS).map((s) => (
+          {STATUS_ORDER.map((s) => (
             <option key={s} value={s}>
               {STATUS_LABELS[s]}
             </option>
@@ -222,25 +133,21 @@ export default function Tasks() {
         </select>
       </div>
 
-      {loading ? (
-        <div style={{ padding: '48px 0' }}>
-          <Spinner label="Loading tasks…" />
-        </div>
-      ) : (
-        <TaskTable
-          tasks={tasks}
-          isAdmin={isManager}
-          onStatusChange={handleStatusChange}
-          onEdit={(task) => {
-            setEditingTask(task);
-            setShowForm(true);
-          }}
-          onDelete={handleDelete}
-          deletingId={deletingId}
-          onRowClick={(task) => setDetailTaskId(task._id)}
-          emptyLabel="No tasks match your filters."
-        />
-      )}
+      <TaskTable
+        tasks={tasks}
+        isAdmin={isManager}
+        loading={loading}
+        error={error}
+        onRetry={reload}
+        onStatusChange={handleStatusChange}
+        onEdit={(task) => {
+          setEditingTask(task);
+          setShowForm(true);
+        }}
+        onDelete={setConfirmDeleteTask}
+        onRowClick={(task) => setDetailTaskId(task._id)}
+        emptyLabel={search || statusFilter || projectFilter ? 'No tasks match your filters.' : 'No tasks yet.'}
+      />
 
       {showForm && (
         <TaskFormModal
@@ -250,7 +157,8 @@ export default function Tasks() {
           onClose={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
-            loadTasks();
+            toast.success(editingTask ? 'Task updated.' : 'Task created.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />

@@ -1,83 +1,85 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageShell from '../components/PageShell';
 import PayrollEditModal from '../components/PayrollEditModal';
 import ConfirmModal from '../components/ConfirmModal';
-import Spinner from '../components/Spinner';
+import DataTable from '../components/DataTable';
+import DatePicker from '../components/DatePicker';
 import SearchInput from '../components/SearchInput';
+import StatGrid from '../components/StatGrid';
 import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
 import { downloadFile } from '../utils/download';
 import { exactBDT } from '../utils/currency';
+import { currentMonthKey, formatMonthKey } from '../utils/date';
+import { getErrorMessage } from '../utils/errors';
+import { toast } from '../utils/toast';
 import { PAYROLL_STATUS_COLORS, pillStyle } from '../erp/badges';
-import DatePicker from '../components/DatePicker';
 
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+function describeResult({ created, removed, skipped }, regenerate) {
+  const parts = [`${plural(created, 'payslip')} generated`];
+  if (regenerate && removed) parts.push(`${removed} pending replaced with fresh attendance data`);
+  if (skipped) parts.push(`${skipped} ${regenerate ? 'already paid and left unchanged' : 'already had a payslip'}`);
+  return `${parts.join(', ')}.`;
+}
+
+function deductionReasons(attendance = {}) {
+  return [
+    attendance.absentDays > 0 && `${attendance.absentDays}d absent`,
+    attendance.halfDays > 0 && `${attendance.halfDays}d half-day`,
+    attendance.lateDays > 0 && `${attendance.lateDays}d late`,
+    attendance.unsetDays > 0 && `${attendance.unsetDays}d N/A`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 export default function Payroll() {
-  const [month, setMonth] = useState(currentMonth());
+  const [month, setMonth] = useState(currentMonthKey());
   const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
-  const [banner, setBanner] = useState('');
   const [search, setSearch] = useState('');
-  const [downloadingId, setDownloadingId] = useState(null);
-  const [pdfError, setPdfError] = useState('');
+  const [busyId, setBusyId] = useState(null);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
 
+  const { loading, error, reload } = useLoader(
+    () => api.get('/payroll', { params: { month } }),
+    (res) => setRecords(res.data),
+    [month]
+  );
+
   const handleDownloadPdf = async (record) => {
-    setDownloadingId(record._id);
-    setPdfError('');
+    setBusyId(`pdf-${record._id}`);
     try {
-      await downloadFile(`/payroll/${record._id}/pdf`, `Payslip-${record.employee?.name || 'employee'}-${record.month}.pdf`);
+      await downloadFile(
+        `/payroll/${record._id}/pdf`,
+        `Payslip-${record.employee?.name || 'employee'}-${record.month}.pdf`
+      );
     } catch (err) {
-      setPdfError(err.response?.data?.message || 'Failed to download this payslip PDF.');
+      toast.error(getErrorMessage(err, 'Failed to download this payslip PDF.'));
     } finally {
-      setDownloadingId(null);
+      setBusyId(null);
     }
   };
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const res = await api.get('/payroll', { params: { month } });
-      setRecords(res.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month]);
-
-  const handleGenerate = async (regenerate = false) => {
+  const generate = async (regenerate) => {
     setGenerating(true);
-    setBanner('');
     try {
       const res = await api.post('/payroll/generate', { month, regenerate });
-      const parts = [`${res.data.created} payslip(s) generated`];
-      if (regenerate && res.data.removed) {
-        parts.push(`${res.data.removed} existing pending payslip(s) replaced with fresh attendance data`);
-      }
-      if (res.data.skipped) {
-        parts.push(`${res.data.skipped} ${regenerate ? 'already marked paid, left unchanged' : 'already had a payslip this month'}`);
-      }
-      setBanner(`${parts.join(', ')}.`);
-      load();
-    } catch (err) {
-      setBanner(err.response?.data?.message || 'Failed to generate payroll');
+      toast.success(describeResult(res.data, regenerate));
+      reload();
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleRegenerate = () => {
-    setConfirmRegenerate(true);
-  };
+  const handleGenerate = () =>
+    generate(false).catch((err) => toast.error(getErrorMessage(err, 'Failed to generate payroll')));
 
   const performRegenerate = async () => {
-    await handleGenerate(true);
+    await generate(true);
     setConfirmRegenerate(false);
   };
 
@@ -86,8 +88,16 @@ export default function Payroll() {
   };
 
   const markPaid = async (record) => {
-    await api.patch(`/payroll/${record._id}/mark-paid`);
-    load();
+    setBusyId(`paid-${record._id}`);
+    try {
+      await api.patch(`/payroll/${record._id}/mark-paid`);
+      toast.success(`${record.employee?.name || 'Payslip'} marked as paid.`);
+      reload();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to mark this payslip as paid.'));
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const filteredRecords = useMemo(() => {
@@ -107,239 +117,140 @@ export default function Payroll() {
     return { netTotal, paidTotal, pendingTotal: netTotal - paidTotal };
   }, [filteredRecords]);
 
+  const columns = [
+    {
+      key: 'employee',
+      label: 'Employee',
+      variant: 'title',
+      render: (r) => (
+        <>
+          <div className="dt-main">{r.employee?.name || 'Deleted employee'}</div>
+          <div className="dt-sub">{r.employee?.designation || r.employee?.department || ''}</div>
+        </>
+      ),
+    },
+    {
+      key: 'present',
+      label: 'Present',
+      render: (r) => (
+        <>
+          <span className="mono">
+            {r.attendance?.totalDaysInMonth > 0
+              ? `${r.attendance.presentDays || 0}/${r.attendance.totalDaysInMonth}`
+              : '—'}
+          </span>
+          {r.attendance?.halfDays > 0 && <div className="dt-sub">+{r.attendance.halfDays}d half-day</div>}
+        </>
+      ),
+    },
+    { key: 'base', label: 'Base', mono: true, render: (r) => exactBDT(r.baseSalary) },
+    { key: 'extras', label: 'Allow. + bonus', mono: true, render: (r) => exactBDT(r.allowances + r.bonus) },
+    {
+      key: 'deductions',
+      label: 'Deductions',
+      render: (r) => (
+        <>
+          <span className="mono">{exactBDT(r.deductions)}</span>
+          <div className="dt-sub">{deductionReasons(r.attendance)}</div>
+        </>
+      ),
+    },
+    { key: 'net', label: 'Net pay', mono: true, render: (r) => <strong>{exactBDT(r.netPay)}</strong> },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => <span style={pillStyle(PAYROLL_STATUS_COLORS[r.status])}>{r.status}</span>,
+    },
+    {
+      key: 'actions',
+      variant: 'actions',
+      render: (r) => (
+        <div className="btn-row">
+          {r.status !== 'paid' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-success"
+              onClick={() => markPaid(r)}
+              disabled={busyId === `paid-${r._id}`}
+            >
+              Mark paid
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => handleDownloadPdf(r)}
+            disabled={busyId === `pdf-${r._id}`}
+          >
+            {busyId === `pdf-${r._id}` ? 'Preparing…' : 'PDF'}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setEditingRecord(r)}>
+            Edit
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <PageShell
       title="Payroll"
       subtitle="Generate and manage monthly payslips from employee salaries."
       actions={
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <>
           <DatePicker
             mode="month"
             required
             value={month}
             onChange={(e) => setMonth(e.target.value)}
-            style={{
-              background: 'var(--bg-inset)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: 8,
-              padding: '9px 12px',
-              fontSize: 13.5,
-              color: 'var(--text-primary)',
-            }}
+            className="field page-date"
           />
           <button
-            onClick={() => handleGenerate(false)}
-            disabled={generating}
-            style={{
-              background: 'var(--accent-cyan)',
-              color: 'var(--text-on-accent)',
-              border: 'none',
-              borderRadius: 8,
-              padding: '10px 18px',
-              fontSize: 13.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            {generating ? 'Generating…' : 'Generate payroll'}
-          </button>
-          <button
-            onClick={handleRegenerate}
+            type="button"
+            className="btn"
+            onClick={() => setConfirmRegenerate(true)}
             disabled={generating}
             title="Delete pending payslips for this month and rebuild them from the latest attendance data. Paid payslips are never touched."
-            style={{
-              background: 'transparent',
-              color: 'var(--text-secondary)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: 8,
-              padding: '10px 18px',
-              fontSize: 13.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
           >
-            {generating ? 'Working…' : 'Regenerate payroll'}
+            Regenerate
           </button>
-        </div>
+          <button type="button" className="btn btn-primary" onClick={handleGenerate} disabled={generating}>
+            {generating ? 'Working…' : 'Generate payroll'}
+          </button>
+        </>
       }
     >
-      {banner && (
-        <div
-          style={{
-            background: 'var(--bg-inset)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: 8,
-            padding: '10px 14px',
-            fontSize: 13,
-            marginBottom: 16,
-            color: 'var(--text-secondary)',
-          }}
-        >
-          {banner}
-        </div>
-      )}
+      <StatGrid
+        items={[
+          { label: 'Total payroll', value: exactBDT(totals.netTotal) },
+          { label: 'Paid out', value: exactBDT(totals.paidTotal), color: 'var(--status-delivered)' },
+          { label: 'Pending', value: exactBDT(totals.pendingTotal), color: 'var(--status-hold)' },
+        ]}
+      />
 
-      {pdfError && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-            marginBottom: 16,
-          }}
-        >
-          {pdfError}
-        </div>
-      )}
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 22 }}>
-        <div style={cardStyle}>
-          <div style={cardLabelStyle}>Total payroll</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700 }}>
-            {exactBDT(totals.netTotal)}
-          </div>
-        </div>
-        <div style={cardStyle}>
-          <div style={cardLabelStyle}>Paid out</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--status-delivered)' }}>
-            {exactBDT(totals.paidTotal)}
-          </div>
-        </div>
-        <div style={cardStyle}>
-          <div style={cardLabelStyle}>Pending</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--status-hold)' }}>
-            {exactBDT(totals.pendingTotal)}
-          </div>
-        </div>
-      </div>
-
-      <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search payroll by employee, role, or department…" />
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search by employee, role, or department…" />
         {search && (
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <span className="toolbar-note">
             {filteredRecords.length} of {records.length} match
           </span>
         )}
       </div>
 
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-hairline-soft)',
-          borderRadius: 'var(--radius-lg)',
-          overflow: 'hidden',
-          padding: 10,
-        }}
-      >
-        <div style={{ overflowX: 'auto', maxHeight: 560, overflowY: 'auto', paddingRight: 6 }}>
-          <table style={{ width: '100%', minWidth: 820, borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg-panel)' }}>
-              <tr>
-                {['Employee', 'Present', 'Base', 'Allowances + Bonus', 'Deductions', 'Net pay', 'Status', ''].map((h) => (
-                  <th key={h} style={thStyle}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px 16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <Spinner label="Loading payroll…" />
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {!loading && records.length === 0 && (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No payslips for this month yet — click "Generate payroll" to create them.
-                  </td>
-                </tr>
-              )}
-              {!loading && records.length > 0 && filteredRecords.length === 0 && (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No payslips match "{search}".
-                  </td>
-                </tr>
-              )}
-              {filteredRecords.map((r) => (
-                <tr key={r._id}>
-                  <td style={tdStyle}>
-                    <div style={{ fontWeight: 600 }}>{r.employee?.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.employee?.designation || r.employee?.department || ''}</div>
-                  </td>
-                  <td style={tdStyle} className="mono">
-                    {r.attendance?.totalDaysInMonth > 0
-                      ? `${r.attendance.presentDays || 0}/${r.attendance.totalDaysInMonth}`
-                      : '—'}
-                    {r.attendance?.halfDays > 0 && (
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--font-sans, inherit)', marginTop: 2 }}>
-                        +{r.attendance.halfDays}d half-day
-                      </div>
-                    )}
-                  </td>
-                  <td style={tdStyle} className="mono">
-                    {exactBDT(r.baseSalary)}
-                  </td>
-                  <td style={tdStyle} className="mono">
-                    {exactBDT(r.allowances + r.bonus)}
-                  </td>
-                  <td style={tdStyle} className="mono">
-                    {exactBDT(r.deductions)}
-                    {(r.attendance?.absentDays > 0 ||
-                      r.attendance?.lateDays > 0 ||
-                      r.attendance?.halfDays > 0 ||
-                      r.attendance?.unsetDays > 0) && (
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--font-sans, inherit)', marginTop: 2 }}>
-                        {[
-                          r.attendance.absentDays > 0 && `${r.attendance.absentDays}d absent`,
-                          r.attendance.halfDays > 0 && `${r.attendance.halfDays}d half-day`,
-                          r.attendance.lateDays > 0 && `${r.attendance.lateDays}d late`,
-                          r.attendance.unsetDays > 0 && `${r.attendance.unsetDays}d N/A`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </div>
-                    )}
-                  </td>
-                  <td className="mono" style={{ ...tdStyle, fontWeight: 700 }}>
-                    {exactBDT(r.netPay)}
-                  </td>
-                  <td style={tdStyle}>
-                    <span style={pillStyle(PAYROLL_STATUS_COLORS[r.status])}>{r.status}</span>
-                  </td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        onClick={() => handleDownloadPdf(r)}
-                        disabled={downloadingId === r._id}
-                        style={iconBtnStyle}
-                      >
-                        {downloadingId === r._id ? 'Preparing…' : 'PDF'}
-                      </button>
-                      <button onClick={() => setEditingRecord(r)} style={iconBtnStyle}>
-                        Edit
-                      </button>
-                      {r.status !== 'paid' && (
-                        <button onClick={() => markPaid(r)} style={{ ...iconBtnStyle, color: 'var(--status-delivered)' }}>
-                          Mark paid
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredRecords}
+        loading={loading}
+        loadingLabel="Loading payroll…"
+        error={error}
+        onRetry={reload}
+        minWidth={980}
+        emptyLabel={
+          search.trim()
+            ? `No payslips match "${search}".`
+            : `No payslips for ${formatMonthKey(month)} yet. Use "Generate payroll" to create them.`
+        }
+      />
 
       {editingRecord && (
         <PayrollEditModal
@@ -347,7 +258,8 @@ export default function Payroll() {
           onClose={() => setEditingRecord(null)}
           onSaved={() => {
             setEditingRecord(null);
-            load();
+            toast.success('Payslip updated.');
+            reload();
           }}
           onSubmit={handleSubmit}
         />
@@ -356,7 +268,7 @@ export default function Payroll() {
       {confirmRegenerate && (
         <ConfirmModal
           title="Regenerate payroll"
-          message={`Regenerate payroll for ${month}? Every pending payslip for this month will be deleted and rebuilt from the latest attendance data. Any manual edits or notes on those payslips will be lost. Payslips already marked "paid" are never touched.`}
+          message={`Regenerate payroll for ${formatMonthKey(month)}? Every pending payslip for this month will be deleted and rebuilt from the latest attendance data. Any manual edits or notes on those payslips will be lost. Payslips already marked "paid" are never touched.`}
           confirmLabel="Regenerate payroll"
           busyLabel="Regenerating…"
           onConfirm={performRegenerate}
@@ -366,43 +278,3 @@ export default function Payroll() {
     </PageShell>
   );
 }
-
-const cardStyle = {
-  background: 'var(--bg-panel)',
-  border: '1px solid var(--border-hairline-soft)',
-  borderRadius: 'var(--radius-lg)',
-  padding: '14px 16px',
-};
-const cardLabelStyle = {
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-  marginBottom: 6,
-};
-const thStyle = {
-  textAlign: 'left',
-  padding: '10px 16px',
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const tdStyle = {
-  padding: '14px 16px',
-  fontSize: 13.5,
-  color: 'var(--text-primary)',
-  borderBottom: '1px solid var(--border-hairline-soft)',
-};
-const iconBtnStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 12,
-  cursor: 'pointer',
-};

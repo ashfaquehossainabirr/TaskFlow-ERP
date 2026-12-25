@@ -1,10 +1,12 @@
-import { createPortal } from 'react-dom';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageShell from '../components/PageShell';
+import Modal from '../components/Modal';
 import TaskDetailModal from '../components/TaskDetailModal';
 import Spinner from '../components/Spinner';
 import api from '../api/axios';
+import useLoader from '../hooks/useLoader';
+import { parseDay } from '../utils/date';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -47,19 +49,17 @@ export default function CalendarView() {
   const [month, setMonth] = useState(startOfMonth(today));
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [detailTaskId, setDetailTaskId] = useState(null);
   const [dayModal, setDayModal] = useState(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([api.get('/tasks'), api.get('/projects')])
-      .then(([tRes, pRes]) => {
-        setTasks(tRes.data);
-        setProjects(pRes.data);
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const { loading, error, reload } = useLoader(
+    () => Promise.all([api.get('/tasks'), api.get('/projects')]),
+    ([tasksRes, projectsRes]) => {
+      setTasks(tasksRes.data);
+      setProjects(projectsRes.data);
+    },
+    []
+  );
 
   const milestoneEvents = useMemo(() => {
     const events = [];
@@ -68,7 +68,7 @@ export default function CalendarView() {
         if (!m.dueDate) return;
         events.push({
           type: 'milestone',
-          date: new Date(m.dueDate),
+          date: parseDay(m.dueDate),
           title: m.title,
           projectId: p._id,
           projectName: p.name,
@@ -85,7 +85,7 @@ export default function CalendarView() {
         .filter((t) => t.deadline)
         .map((t) => ({
           type: 'task',
-          date: new Date(t.deadline),
+          date: parseDay(t.deadline),
           title: t.title,
           id: t._id,
           status: t.status,
@@ -99,7 +99,7 @@ export default function CalendarView() {
     ...taskEvents.filter((e) => sameDay(e.date, day)),
     ...milestoneEvents.filter((e) => sameDay(e.date, day)),
   ];
-  
+
   return (
     <PageShell title="Calendar" subtitle="Task deadlines and project milestones, by day.">
       <div
@@ -117,13 +117,23 @@ export default function CalendarView() {
             gap: 6,
           }}
         >
-          <button onClick={() => setMonth((m) => addMonths(m, -1))} style={navBtnStyle}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setMonth((m) => addMonths(m, -1))}
+            aria-label="Previous month"
+          >
             ←
           </button>
-          <button onClick={() => setMonth(startOfMonth(today))} style={navBtnStyle}>
+          <button type="button" className="btn" onClick={() => setMonth(startOfMonth(today))}>
             Today
           </button>
-          <button onClick={() => setMonth((m) => addMonths(m, 1))} style={navBtnStyle}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setMonth((m) => addMonths(m, 1))}
+            aria-label="Next month"
+          >
             →
           </button>
         </div>
@@ -184,6 +194,15 @@ export default function CalendarView() {
           </span>
         </div>
       </div>
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+          <button type="button" className="btn btn-sm" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div style={{ padding: '48px 0' }}>
@@ -271,7 +290,7 @@ export default function CalendarView() {
       <style>{`
         .cal-grid {
           display: grid;
-          grid-template-columns: repeat(7, 1fr);
+          grid-template-columns: repeat(7, minmax(0, 1fr));
           gap: 1px;
           background: var(--border-hairline-soft);
           border: 1px solid var(--border-hairline-soft);
@@ -329,7 +348,7 @@ export default function CalendarView() {
           border-left: 3px solid var(--evt-color, var(--accent-cyan));
           border-radius: 4px;
           padding: 3px 6px;
-          font-size: 10.5px;
+          font-size: 11.5px;
           color: var(--text-primary);
           cursor: pointer;
           overflow: hidden;
@@ -343,7 +362,7 @@ export default function CalendarView() {
           background: transparent;
           border: none;
           color: var(--text-muted);
-          font-size: 10.5px;
+          font-size: 11.5px;
           text-align: left;
           cursor: pointer;
           padding: 2px 6px;
@@ -352,10 +371,10 @@ export default function CalendarView() {
           display: none;
         }
         @media (max-width: 720px) {
-          .cal-grid { grid-template-columns: repeat(7, minmax(38px, 1fr)); }
+          .cal-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
           .cal-day { min-height: 56px; padding: 4px 2px; gap: 3px; }
           .cal-day-events { display: none; }
-          .cal-weekday { padding: 8px 2px; font-size: 9.5px; }
+          .cal-weekday { padding: 8px 2px; font-size: 11px; }
           .cal-day-summary {
             display: flex;
             align-items: center;
@@ -364,10 +383,11 @@ export default function CalendarView() {
             background: transparent;
             border: none;
             color: var(--text-secondary);
-            font-size: 10px;
+            font-size: 12px;
             font-weight: 600;
             cursor: pointer;
-            padding: 1px 0;
+            min-height: 28px;
+            padding: 0;
             font-family: var(--font-mono);
           }
           .cal-day-summary-dot {
@@ -382,133 +402,64 @@ export default function CalendarView() {
           .cal-day { min-height: 46px; }
           .cal-day-number { font-size: 11px; }
         }
-        @keyframes cal-modal-overlay-in {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes cal-modal-box-in {
-          from {
-            opacity: 0;
-            transform: translateY(18px) scale(0.97);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-          }
-        }
-        .cal-day-modal-overlay {
-          animation: cal-modal-overlay-in 0.2s ease both;
-        }
-        .cal-day-modal-box {
-          animation: cal-modal-box-in 0.28s cubic-bezier(0.2, 0.7, 0.3, 1) both;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .cal-day-modal-overlay,
-          .cal-day-modal-box {
-            animation-duration: 0.001ms !important;
-          }
-        }
       `}</style>
 
-      {dayModal && createPortal(
-        <div
-          onClick={() => setDayModal(null)}
-          className="cal-day-modal-overlay"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(6,9,13,0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 100,
-            padding: 20,
-          }}
+      {dayModal && (
+        <Modal
+          title={dayModal.day.toLocaleDateString(undefined, {
+            weekday: 'long',
+            month: 'short',
+            day: 'numeric',
+          })}
+          onClose={() => setDayModal(null)}
+          width={380}
         >
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="cal-day-modal-box"
             style={{
-              background: 'var(--bg-panel-raised)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: 'var(--radius-lg)',
-              padding: 20,
-              width: '100%',
-              maxWidth: 340,
-              maxHeight: 'calc(100dvh - 40px)',
-              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
             }}
           >
-            <div
-              style={{
-                fontWeight: 700,
-                marginBottom: 12,
-              }}
-            >
-              {dayModal.day.toLocaleDateString(undefined, {
-                weekday: 'long',
-                month: 'short',
-                day: 'numeric',
-              })}
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              {dayModal.events.map((e, idx) =>
-                e.type === 'task' ? (
-                  <button
-                    key={`t-${e.id}`}
-                    className="cal-event cal-event-task"
-                    style={{
-                      '--evt-color': STATUS_COLORS[e.status],
-                      padding: '8px 10px',
-                      fontSize: 12.5,
-                    }}
-                    onClick={() => {
-                      setDayModal(null);
-                      setDetailTaskId(e.id);
-                    }}
-                  >
-                    {e.title}
-                  </button>
-                ) : (
-                  <button
-                    key={`m-${idx}`}
-                    className="cal-event cal-event-milestone"
-                    style={{
-                      padding: '8px 10px',
-                      fontSize: 12.5,
-                    }}
-                    onClick={() => {
-                      setDayModal(null);
-                      navigate(`/projects/${e.projectId}`);
-                    }}
-                  >
-                    🏁 {e.title}
-                  </button>
-                )
-              )}
-            </div>
+            {dayModal.events.map((e, idx) =>
+              e.type === 'task' ? (
+                <button
+                  key={`t-${e.id}`}
+                  className="cal-event cal-event-task"
+                  style={{
+                    '--evt-color': STATUS_COLORS[e.status],
+                    padding: '8px 10px',
+                    fontSize: 12.5,
+                  }}
+                  onClick={() => {
+                    setDayModal(null);
+                    setDetailTaskId(e.id);
+                  }}
+                >
+                  {e.title}
+                </button>
+              ) : (
+                <button
+                  key={`m-${idx}`}
+                  className="cal-event cal-event-milestone"
+                  style={{
+                    padding: '8px 10px',
+                    fontSize: 12.5,
+                  }}
+                  onClick={() => {
+                    setDayModal(null);
+                    navigate(`/projects/${e.projectId}`);
+                  }}
+                >
+                  🏁 {e.title}
+                </button>
+              )
+            )}
           </div>
-        </div>,
-        document.body
+        </Modal>
       )}
 
       {detailTaskId && <TaskDetailModal taskId={detailTaskId} onClose={() => setDetailTaskId(null)} />}
     </PageShell>
   );
 }
-const navBtnStyle = {
-  background: 'var(--bg-inset)',
-  border: '1px solid var(--border-hairline)',
-  color: 'var(--text-secondary)',
-  borderRadius: 8,
-  padding: '7px 12px',
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer',
-};

@@ -131,7 +131,7 @@ export default function Overview() {
               ) : urgentTasks.length === 0 ? (
                 <div className="dl-empty">
                   <span className="dl-empty-icon">✓</span>
-                  Nothing urgent right now — all deadlines are more than 3 days out.
+                  Nothing urgent. All deadlines are more than 3 days away.
                 </div>
               ) : (
                 <ul className="dl-list">

@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { sendError } = require('../utils/sendError');
 const protect = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization || '';
@@ -9,7 +10,14 @@ const protect = async (req, res, next) => {
       });
     }
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({
+        message: 'Not authorized, invalid or expired token',
+      });
+    }
     const user = await User.findById(decoded.id);
     if (!user) {
       return res.status(401).json({
@@ -24,9 +32,8 @@ const protect = async (req, res, next) => {
     req.user = user;
     next();
   } catch (err) {
-    return res.status(401).json({
-      message: 'Not authorized, invalid or expired token',
-    });
+    // A database problem is not a login problem: a 401 here would sign the user out.
+    return sendError(res, err, 'Could not verify your session. Please try again.');
   }
 };
 const authorize =

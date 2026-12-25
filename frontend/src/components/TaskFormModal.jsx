@@ -5,14 +5,8 @@ import SearchSelect from './SearchSelect';
 import { fieldWrap, labelStyle, inputStyle, primaryBtn, secondaryBtn, errorBanner } from './formStyles';
 import { STATUS_LABELS } from '../utils/deadline';
 import DatePicker from './DatePicker';
+import { toDayKey } from '../utils/date';
 
-const toDateInputValue = (d) => {
-  if (!d) return '';
-  const date = new Date(d);
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60000);
-  return local.toISOString().slice(0, 10);
-};
 
 export default function TaskFormModal({ task, employees, projects, onClose, onSaved, onSubmit }) {
   const isEdit = Boolean(task);
@@ -23,7 +17,7 @@ export default function TaskFormModal({ task, employees, projects, onClose, onSa
     projectValue: task?.projectValue ?? '',
     milestone: task?.milestone || '',
     priority: task?.priority || 'medium',
-    deadline: toDateInputValue(task?.deadline) || '',
+    deadline: toDayKey(task?.deadline) || '',
     assignedTo: task?.assignedTo?._id || task?.assignedTo || '',
     status: task?.status || 'todo',
   });

@@ -1,9 +1,11 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const Project = require('../models/Project');
 const Task = require('../models/Task');
 const { protect, authorize } = require('../middleware/auth');
 const { getTeamMemberIds } = require('../utils/teamAccess');
 const { escapeRegex } = require('../utils/escapeRegex');
+const { sendError } = require('../utils/sendError');
 const router = express.Router();
 router.use(protect);
 router.get('/', async (req, res) => {
@@ -20,10 +22,7 @@ router.get('/', async (req, res) => {
     });
     res.json(projects);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch projects',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch projects');
   }
 });
 router.get('/:id', async (req, res) => {
@@ -35,16 +34,17 @@ router.get('/:id', async (req, res) => {
       });
     res.json(project);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch project',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch project');
   }
 });
 router.get('/:id/stats', async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid project id' });
+    }
+    // Aggregation does not cast strings, so the id has to be a real ObjectId to match.
     const filter = {
-      project: req.params.id,
+      project: new mongoose.Types.ObjectId(req.params.id),
     };
     if (req.user.role === 'manager') {
       const teamIds = await getTeamMemberIds(req.user._id);
@@ -78,10 +78,7 @@ router.get('/:id/stats', async (req, res) => {
     result.total = Object.values(result).reduce((a, b) => a + b, 0);
     res.json(result);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to fetch project stats',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to fetch project stats');
   }
 });
 router.post('/', authorize('admin'), async (req, res) => {
@@ -92,7 +89,7 @@ router.post('/', authorize('admin'), async (req, res) => {
         message: 'Project name is required',
       });
     const existing = await Project.findOne({
-      name,
+      name: String(name).trim(),
     });
     if (existing)
       return res.status(409).json({
@@ -109,10 +106,7 @@ router.post('/', authorize('admin'), async (req, res) => {
     });
     res.status(201).json(project);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to create project',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to create project');
   }
 });
 router.put('/:id', authorize('admin'), async (req, res) => {
@@ -123,7 +117,12 @@ router.put('/:id', authorize('admin'), async (req, res) => {
       return res.status(404).json({
         message: 'Project not found',
       });
-    if (name !== undefined) project.name = name;
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      const taken = await Project.exists({ name: trimmed, _id: { $ne: project._id } });
+      if (taken) return res.status(409).json({ message: 'A project with this name already exists' });
+      project.name = trimmed;
+    }
     if (description !== undefined) project.description = description;
     if (client !== undefined) project.client = client;
     if (status !== undefined) project.status = status;
@@ -132,10 +131,7 @@ router.put('/:id', authorize('admin'), async (req, res) => {
     await project.save();
     res.json(project);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to update project',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to update project');
   }
 });
 router.delete('/:id', authorize('admin'), async (req, res) => {
@@ -157,10 +153,7 @@ router.delete('/:id', authorize('admin'), async (req, res) => {
       message: 'Project deleted successfully',
     });
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete project',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete project');
   }
 });
 router.post('/:id/milestones', authorize('admin'), async (req, res) => {
@@ -185,10 +178,7 @@ router.post('/:id/milestones', authorize('admin'), async (req, res) => {
     await project.save();
     res.status(201).json(project);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to add milestone',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to add milestone');
   }
 });
 router.put('/:id/milestones/:milestoneId', authorize('admin'), async (req, res) => {
@@ -211,10 +201,7 @@ router.put('/:id/milestones/:milestoneId', authorize('admin'), async (req, res) 
     await project.save();
     res.json(project);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to update milestone',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to update milestone');
   }
 });
 router.delete('/:id/milestones/:milestoneId', authorize('admin'), async (req, res) => {
@@ -243,10 +230,7 @@ router.delete('/:id/milestones/:milestoneId', authorize('admin'), async (req, re
     );
     res.json(project);
   } catch (err) {
-    res.status(500).json({
-      message: 'Failed to delete milestone',
-      error: err.message,
-    });
+    sendError(res, err, 'Failed to delete milestone');
   }
 });
 module.exports = router;

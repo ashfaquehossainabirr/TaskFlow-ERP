@@ -62,7 +62,10 @@ async function newDocument() {
 
 function streamPdf(res, doc, filename) {
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  // Header values must be plain ASCII: send a safe fallback plus the real name (RFC 5987).
+  const fallback = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\/]/g, '_');
+  const encoded = encodeURIComponent(filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  res.setHeader('Content-Disposition', `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`);
   doc.pipe(res);
 }
 
@@ -108,6 +111,26 @@ function drawTableHeader(doc, x, y, columns) {
     .stroke();
 }
 
+// Lowest point content may reach on the current page (the QR code sits below it).
+function contentBottom(doc) {
+  return doc.page.height - doc.page.margins.bottom;
+}
+
+function tableRowHeight(doc, columns, values, size = 10.5) {
+  doc.font('Helvetica').fontSize(size);
+  return Math.max(...columns.map((col, i) => doc.heightOfString(String(values[i] ?? ''), { width: col.width })));
+}
+
+function drawNotes(doc, x, startY, notes) {
+  let y = startY;
+  if (y + 40 > contentBottom(doc)) {
+    doc.addPage();
+    y = 60;
+  }
+  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8.5).text('NOTES', x, y);
+  doc.fillColor(INK).font('Helvetica').fontSize(10).text(notes, x, y + 14, { width: 495 });
+}
+
 function drawTableRow(doc, x, y, columns, values, opts = {}) {
   doc.fillColor(opts.color || INK).font(opts.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(opts.size || 10.5);
   columns.forEach((col, i) => {
@@ -122,6 +145,9 @@ module.exports = {
   labelValue,
   drawTableHeader,
   drawTableRow,
+  tableRowHeight,
+  contentBottom,
+  drawNotes,
   money,
   bdt,
   INK,

@@ -35,7 +35,7 @@ export default function EmployeeTasksModal({ employee, onClose }) {
       cancelled = true;
     };
   }, [employee._id]);
-  
+
   return (
     <Modal title={`${employee.name}'s tasks`} onClose={onClose} width={780}>
       <div
@@ -79,16 +79,7 @@ export default function EmployeeTasksModal({ employee, onClose }) {
       )}
 
       {error && (
-        <div
-          style={{
-            background: 'rgba(239, 100, 97, 0.1)',
-            border: '1px solid rgba(239, 100, 97, 0.35)',
-            color: 'var(--text-error)',
-            padding: '10px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-          }}
-        >
+        <div className="alert alert-error" role="alert">
           {error}
         </div>
       )}
